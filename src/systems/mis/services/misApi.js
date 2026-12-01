@@ -1,32 +1,66 @@
 import supabase from "../../../SupabaseClient";
 import { DEFAULT_ENTERPRISE_SYSTEMS } from "../constants/misDefaults";
-import { fetchAllRows } from "../../../services/pendingSummary/helpers";
+import { isAdminOrSuperAdmin } from "../../../utils/roleUtils";
+import {
+  parseDateSafe,
+  startOfDayMs,
+  endOfDayMs,
+  formatLocalDateYmd,
+  fetchAllMisWorkItems,
+  countWorkForUser,
+  getUserMisProfile,
+} from "./misWorkEngine";
+
+export { parseDateSafe };
+
+const MIS_LOCAL_STORAGE_KEY = "botivate_mis_commitments_v1";
+const MIS_SNAPSHOTS_STORAGE_KEY = "botivate_mis_snapshots_v1";
+const MIS_AUTOSUBMIT_STORAGE_KEY = "botivate_mis_autosubmit_v1";
 
 /**
- * Robust date parser supporting YYYY-MM-DD, DD/MM/YYYY, ISO, and Date objects
+ * Roles with full MIS visibility across all employees (Section 5).
  */
-export function parseDateSafe(val) {
-  if (!val) return null;
-  if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
-  const str = String(val).trim();
-  if (!str) return null;
+export function hasFullMisAccess(role = "", username = "") {
+  const r = String(role || "").trim().toLowerCase();
+  return r === "company" || isAdminOrSuperAdmin(r, username);
+}
 
-  // Handle DD/MM/YYYY or DD/MM/YYYY HH:mm:ss
-  const dmy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/);
-  if (dmy) {
-    const d = new Date(Number(dmy[3]), Number(dmy[2]) - 1, Number(dmy[1]));
-    return isNaN(d.getTime()) ? null : d;
+/**
+ * Period kind helper (Section 4.2): > 8 days is treated as monthly.
+ */
+export function detectPeriodKind(startDate, endDate) {
+  const s = parseDateSafe(startDate);
+  const e = parseDateSafe(endDate);
+  if (!s || !e) return "weekly";
+  const days = Math.round((e.getTime() - s.getTime()) / (1000 * 60 * 60 * 24)) + 1;
+  return days > 8 ? "monthly" : "weekly";
+}
+
+/**
+ * Returns the previous closed period range (Monday-Saturday for weekly, 1st-last day for monthly).
+ */
+export function getClosedPreviousPeriodRange(periodType = "weekly") {
+  const now = new Date();
+  if (String(periodType).toLowerCase() === "monthly") {
+    const first = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    const last = new Date(now.getFullYear(), now.getMonth(), 0);
+    return {
+      periodType: "monthly",
+      startDate: formatLocalDateYmd(first),
+      endDate: formatLocalDateYmd(last),
+    };
   }
-
-  // Handle YYYY-MM-DD or YYYY-MM-DDTHH:mm:ss
-  const ymd = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
-  if (ymd) {
-    const d = new Date(Number(ymd[1]), Number(ymd[2]) - 1, Number(ymd[3]));
-    return isNaN(d.getTime()) ? null : d;
-  }
-
-  const d = new Date(val);
-  return isNaN(d.getTime()) ? null : d;
+  const day = now.getDay(); // 0 = Sun
+  const diffToThisMonday = day === 0 ? -6 : 1 - day;
+  const prevMonday = new Date(now);
+  prevMonday.setDate(now.getDate() + diffToThisMonday - 7);
+  const prevSaturday = new Date(prevMonday);
+  prevSaturday.setDate(prevMonday.getDate() + 5);
+  return {
+    periodType: "weekly",
+    startDate: formatLocalDateYmd(prevMonday),
+    endDate: formatLocalDateYmd(prevSaturday),
+  };
 }
 
 /**
@@ -46,39 +80,38 @@ export async function fetchMisUsers() {
     }
 
     const activeUsers = (data || []).filter(
-      (u) => String(u.status || "active").toLowerCase() !== "inactive"
+      (u) => String(u.status || "active").toLowerCase() !== "inactive",
     );
 
-    // Deduplicate by user_name
     const map = new Map();
     activeUsers.forEach((u) => {
       const name = (u.user_name || "").trim();
-      if (name && !map.has(name)) {
-        map.set(name, {
+      if (name && !map.has(name.toLowerCase())) {
+        map.set(name.toLowerCase(), {
           ...u,
           user_name: name,
           designation: u.Designation || u.designation || u.role || "Employee",
-          company: u.division || u.company || "botivate",
+          company: u.division || u.company || "Botivate",
           department: u.department || "General",
         });
       }
     });
 
-    return Array.from(map.values()).sort((a, b) => a.user_name.localeCompare(b.user_name));
+    return Array.from(map.values()).sort((a, b) =>
+      a.user_name.localeCompare(b.user_name),
+    );
   } catch (err) {
     console.error("fetchMisUsers unexpected error:", err);
     return [];
   }
 }
 
-const MIS_LOCAL_STORAGE_KEY = "botivate_mis_commitments_v1";
-
 export function getLocalCommitments() {
   if (typeof window === "undefined" || !window.localStorage) return [];
   try {
     const raw = localStorage.getItem(MIS_LOCAL_STORAGE_KEY);
     return raw ? JSON.parse(raw) : [];
-  } catch (e) {
+  } catch {
     return [];
   }
 }
@@ -87,7 +120,28 @@ export function saveLocalCommitments(records) {
   if (typeof window === "undefined" || !window.localStorage) return;
   try {
     localStorage.setItem(MIS_LOCAL_STORAGE_KEY, JSON.stringify(records));
-  } catch (e) {}
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function getLocalSnapshots() {
+  if (typeof window === "undefined" || !window.localStorage) return [];
+  try {
+    const raw = localStorage.getItem(MIS_SNAPSHOTS_STORAGE_KEY);
+    return raw ? JSON.parse(raw) : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveLocalSnapshots(records) {
+  if (typeof window === "undefined" || !window.localStorage) return;
+  try {
+    localStorage.setItem(MIS_SNAPSHOTS_STORAGE_KEY, JSON.stringify(records));
+  } catch {
+    // ignore storage quota errors
+  }
 }
 
 /**
@@ -96,34 +150,39 @@ export function saveLocalCommitments(records) {
 export function getPreviousPeriodRange(startDate, endDate, periodType = "weekly") {
   const startD = parseDateSafe(startDate) || new Date();
   const endD = parseDateSafe(endDate) || new Date();
-  const pad = (n) => String(n).padStart(2, "0");
 
   if (periodType === "weekly") {
-    const prevStart = new Date(startD.getFullYear(), startD.getMonth(), startD.getDate() - 7);
-    const prevEnd = new Date(endD.getFullYear(), endD.getMonth(), endD.getDate() - 7);
-    const format = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+    const prevStart = new Date(
+      startD.getFullYear(),
+      startD.getMonth(),
+      startD.getDate() - 7,
+    );
+    const prevEnd = new Date(
+      endD.getFullYear(),
+      endD.getMonth(),
+      endD.getDate() - 7,
+    );
     return {
-      startDate: format(prevStart),
-      endDate: format(prevEnd),
-      startMs: new Date(prevStart.getFullYear(), prevStart.getMonth(), prevStart.getDate()).getTime(),
-      endMs: new Date(prevEnd.getFullYear(), prevEnd.getMonth(), prevEnd.getDate(), 23, 59, 59, 999).getTime(),
-    };
-  } else {
-    const prevMonthEnd = new Date(startD.getFullYear(), startD.getMonth(), 0);
-    const prevMonthStart = new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), 1);
-    const format = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    return {
-      startDate: format(prevMonthStart),
-      endDate: format(prevMonthEnd),
-      startMs: new Date(prevMonthStart.getFullYear(), prevMonthStart.getMonth(), prevMonthStart.getDate()).getTime(),
-      endMs: new Date(prevMonthEnd.getFullYear(), prevMonthEnd.getMonth(), prevMonthEnd.getDate(), 23, 59, 59, 999).getTime(),
+      startDate: formatLocalDateYmd(prevStart),
+      endDate: formatLocalDateYmd(prevEnd),
+      startMs: startOfDayMs(prevStart),
+      endMs: endOfDayMs(prevEnd),
     };
   }
+  const prevMonthEnd = new Date(startD.getFullYear(), startD.getMonth(), 0);
+  const prevMonthStart = new Date(
+    prevMonthEnd.getFullYear(),
+    prevMonthEnd.getMonth(),
+    1,
+  );
+  return {
+    startDate: formatLocalDateYmd(prevMonthStart),
+    endDate: formatLocalDateYmd(prevMonthEnd),
+    startMs: startOfDayMs(prevMonthStart),
+    endMs: endOfDayMs(prevMonthEnd),
+  };
 }
 
-/**
- * Intelligent default action-plan commitment based on user role and backlog
- */
 export function getDefaultRoleCommitment(u, allPending = 0, target = 0) {
   const dept = String(u.department || "").toLowerCase();
   const desig = String(u.designation || "").toLowerCase();
@@ -158,16 +217,25 @@ export function getDefaultRoleCommitment(u, allPending = 0, target = 0) {
   return "Clear scheduled operational tasks and support department commitments on time";
 }
 
+function commitmentKey(r) {
+  return `${String(r.user_name || "").trim().toLowerCase()}:::${String(r.date_start || "").split("T")[0]}:::${String(r.date_end || "").split("T")[0]}:::${String(r.period_type || "weekly").toLowerCase()}`;
+}
+
 /**
- * Fetch commitments history with optional filters
+ * Fetch commitments history with optional filters and role scoping
  */
 export async function fetchCommitmentHistory({
   startDate = null,
   endDate = null,
   userName = "all",
   department = "all",
+  periodType = "all",
   searchQuery = "",
 } = {}) {
+  const loggedUser = localStorage.getItem("user-name") || "";
+  const loggedRole = localStorage.getItem("role") || "";
+  const fullAccess = hasFullMisAccess(loggedRole, loggedUser);
+
   let records = [];
   try {
     let query = supabase
@@ -177,74 +245,50 @@ export async function fetchCommitmentHistory({
 
     if (startDate) query = query.gte("date_start", startDate);
     if (endDate) query = query.lte("date_end", endDate);
-    if (userName && userName !== "all") query = query.eq("user_name", userName);
-    if (department && department !== "all") query = query.eq("department", department);
+    if (!fullAccess && loggedUser) {
+      query = query.eq("user_name", loggedUser);
+    } else if (userName && userName !== "all") {
+      query = query.eq("user_name", userName);
+    }
+    if (department && department !== "all") {
+      query = query.eq("department", department);
+    }
 
     const { data, error } = await query;
-    if (!error && Array.isArray(data) && data.length > 0) {
+    if (!error && Array.isArray(data)) {
       records = data;
     }
   } catch (err) {
     console.warn("fetchCommitmentHistory Supabase note:", err?.message || err);
   }
 
-  // Merge with local storage cache
+  // Merge localStorage cache; MANUAL always beats AUTO for same key
   const localList = getLocalCommitments();
-  if (localList.length > 0) {
-    const map = new Map();
-    // Supabase records first
-    records.forEach((r) => {
-      const key = `${r.user_name}:::${String(r.date_start).split("T")[0]}:::${String(r.date_end).split("T")[0]}`;
-      map.set(key, r);
-    });
-    // Overlay or add local records
-    localList.forEach((r) => {
-      const key = `${r.user_name}:::${String(r.date_start).split("T")[0]}:::${String(r.date_end).split("T")[0]}`;
-      if (!map.has(key)) {
-        map.set(key, r);
-      }
-    });
-    records = Array.from(map.values());
-  }
+  const map = new Map();
+  const mergeRecord = (r) => {
+    const k = commitmentKey(r);
+    const existing = map.get(k);
+    if (!existing) {
+      map.set(k, r);
+      return;
+    }
+    const rSrc = String(r.source || "MANUAL").toUpperCase();
+    const eSrc = String(existing.source || "MANUAL").toUpperCase();
+    if (rSrc === "MANUAL" && eSrc === "AUTO") {
+      map.set(k, r);
+    }
+  };
+  records.forEach(mergeRecord);
+  localList.forEach(mergeRecord);
+  records = Array.from(map.values());
 
-  // If still completely empty (initial bootstrap so history is never blank)
-  if (records.length === 0) {
-    const users = await fetchMisUsers();
-    const prevRange = getPreviousPeriodRange(
-      new Date().toISOString().split("T")[0],
-      new Date().toISOString().split("T")[0],
-      "weekly"
+  if (!fullAccess && loggedUser) {
+    const targetLower = loggedUser.trim().toLowerCase();
+    records = records.filter(
+      (r) => String(r.user_name || "").trim().toLowerCase() === targetLower,
     );
-    const initialSeed = users.map((u) => ({
-      id: `seed-${u.user_name}-${prevRange.startDate}`,
-      period_type: "weekly",
-      date_start: prevRange.startDate,
-      date_end: prevRange.endDate,
-      user_name: u.user_name,
-      company: u.company || "botivate",
-      department: u.department || "General",
-      designation: u.designation || "Employee",
-      target: 6,
-      actual_work_done: 6,
-      percent_done: 100,
-      percent_done_on_time: 90,
-      percent_not_done: 0,
-      percent_not_done_on_time: 10,
-      total_work_done: 6,
-      pending: 0,
-      all_pending: 0,
-      score: "Positive (+)",
-      commitment: getDefaultRoleCommitment(u, 0, 6),
-      status: "achieved",
-      remarks: "Weekly review record",
-      recorded_by: "System",
-      updated_at: new Date().toISOString(),
-    }));
-    saveLocalCommitments(initialSeed);
-    records = initialSeed;
   }
 
-  // Apply filters
   if (startDate) {
     records = records.filter((r) => String(r.date_start).split("T")[0] >= startDate);
   }
@@ -257,74 +301,128 @@ export async function fetchCommitmentHistory({
   if (department && department !== "all") {
     records = records.filter((r) => r.department === department);
   }
+  if (periodType && periodType !== "all") {
+    records = records.filter(
+      (r) =>
+        String(r.period_type || "weekly").toLowerCase() ===
+        String(periodType).toLowerCase(),
+    );
+  }
   if (searchQuery && searchQuery.trim()) {
     const q = searchQuery.toLowerCase().trim();
     records = records.filter(
       (r) =>
         r.user_name?.toLowerCase().includes(q) ||
         r.department?.toLowerCase().includes(q) ||
+        r.company?.toLowerCase().includes(q) ||
         r.commitment?.toLowerCase().includes(q) ||
-        r.designation?.toLowerCase().includes(q)
+        r.designation?.toLowerCase().includes(q),
     );
   }
 
-  return records.sort((a, b) => String(b.date_start).localeCompare(String(a.date_start)));
+  return records.sort((a, b) =>
+    String(b.date_start || "").localeCompare(String(a.date_start || "")),
+  );
 }
 
 /**
- * Save or upsert a single commitment record
+ * Save or upsert a single commitment record.
+ * Section 4.3 rule: Manual always wins — saving MANUAL replaces any AUTO row for that period.
  */
 export async function saveMisCommitment(record) {
   try {
+    const source = String(record.source || "MANUAL").toUpperCase();
+    const periodType = String(
+      record.period_type ||
+        detectPeriodKind(record.date_start, record.date_end) ||
+        "weekly",
+    ).toLowerCase();
+
     const payload = {
-      period_type: record.period_type || "weekly",
-      date_start: record.date_start,
-      date_end: record.date_end,
+      period_type: periodType,
+      date_start: String(record.date_start).split("T")[0],
+      date_end: String(record.date_end).split("T")[0],
       user_name: record.user_name,
-      company: record.company || "botivate",
+      company: record.company || "Botivate",
       department: record.department || "General",
       designation: record.designation || "Employee",
       target: Number(record.target) || 0,
-      actual_work_done: Number(record.actual_work_done ?? record.actualWorkDone) || 0,
+      actual_work_done:
+        Number(record.actual_work_done ?? record.actualWorkDone) || 0,
       percent_done: Number(record.percent_done ?? record.percentDone) || 0,
-      percent_done_on_time: Number(record.percent_done_on_time ?? record.percentDoneOnTime) || 0,
-      percent_not_done: Number(record.percent_not_done ?? record.plannedPercentNotDone ?? record.currentPercentNotDone) || 0,
-      percent_not_done_on_time: Number(record.percent_not_done_on_time ?? record.plannedPercentNotDoneOnTime ?? record.currentPercentNotDoneOnTime) || 0,
-      total_work_done: Number(record.total_work_done ?? record.totalWorkDone) || 0,
+      percent_done_on_time:
+        Number(record.percent_done_on_time ?? record.percentDoneOnTime) || 0,
+      percent_not_done:
+        Number(
+          record.percent_not_done ??
+            record.plannedPercentNotDone ??
+            record.nextPlannedPercentNotDone ??
+            record.currentPercentNotDone,
+        ) || 0,
+      percent_not_done_on_time:
+        Number(
+          record.percent_not_done_on_time ??
+            record.plannedPercentNotDoneOnTime ??
+            record.nextPlannedPercentNotDoneOnTime ??
+            record.currentPercentNotDoneOnTime,
+        ) || 0,
+      total_work_done:
+        Number(record.total_work_done ?? record.totalWorkDone) || 0,
       pending: Number(record.pending) || 0,
       all_pending: Number(record.all_pending ?? record.allPending) || 0,
       score: record.score || "Positive (+)",
       commitment: record.commitment || "",
       status: record.status || "pending",
       remarks: record.remarks || "",
-      recorded_by: record.recorded_by || localStorage.getItem("user-name") || "Admin",
+      source,
+      recorded_by:
+        record.recorded_by || localStorage.getItem("user-name") || "Admin",
       updated_at: new Date().toISOString(),
     };
 
-    // 1. Always update local storage first so changes persist immediately on device
+    // 1. Local cache update with manual-always-wins guard
     const localList = getLocalCommitments();
-    const idx = localList.findIndex(
-      (c) =>
-        c.user_name === payload.user_name &&
-        String(c.date_start).split("T")[0] === String(payload.date_start).split("T")[0] &&
-        String(c.date_end).split("T")[0] === String(payload.date_end).split("T")[0]
-    );
+    const key = commitmentKey(payload);
+    const idx = localList.findIndex((c) => commitmentKey(c) === key);
     if (idx >= 0) {
+      const existingSrc = String(localList[idx].source || "MANUAL").toUpperCase();
+      if (source === "AUTO" && existingSrc === "MANUAL") {
+        return { data: localList[idx], error: null, skippedManual: true };
+      }
       localList[idx] = { ...localList[idx], ...payload };
     } else {
-      localList.unshift(payload);
+      localList.unshift({
+        id: record.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        ...payload,
+      });
     }
     saveLocalCommitments(localList);
 
-    // 2. Try Supabase upsert
+    // 2. Supabase upsert (try with source column, fallback without if schema lacks it)
     let supabaseData = null;
     try {
       const { data, error } = await supabase
         .from("mis_commitments")
-        .upsert(payload, { onConflict: "user_name,date_start,date_end,period_type" })
+        .upsert(payload, {
+          onConflict: "user_name,date_start,date_end,period_type",
+        })
         .select()
         .maybeSingle();
-      if (!error && data) supabaseData = data;
+
+      if (error && /column .*source.* does not exist/i.test(error.message || "")) {
+        const legacyPayload = { ...payload };
+        delete legacyPayload.source;
+        const retry = await supabase
+          .from("mis_commitments")
+          .upsert(legacyPayload, {
+            onConflict: "user_name,date_start,date_end,period_type",
+          })
+          .select()
+          .maybeSingle();
+        if (!retry.error && retry.data) supabaseData = retry.data;
+      } else if (!error && data) {
+        supabaseData = data;
+      }
     } catch (sbErr) {
       console.warn("Supabase saveMisCommitment note:", sbErr?.message || sbErr);
     }
@@ -337,66 +435,27 @@ export async function saveMisCommitment(record) {
 }
 
 /**
- * Bulk save snapshots of current review period commitments
+ * Bulk save commitments (Section 4.2: split per company/tenant when needed, freeze on-screen numbers).
  */
-export async function saveBulkCommitments(records = [], defaultDates = {}) {
+export async function saveBulkCommitments(
+  records = [],
+  defaultDates = {},
+  source = "MANUAL",
+) {
   if (!records.length) return { success: true, count: 0 };
   try {
-    const payload = records.map((r) => {
-      const currentNotDone = r.percentDone !== null ? Math.max(0, 100 - r.percentDone) : (r.target > 0 ? 100 : 0);
-      const currentNotDoneOnTime = r.percentDoneOnTime !== null ? Math.max(0, 100 - r.percentDoneOnTime) : 0;
-      return {
-        period_type: r.period_type || defaultDates.periodType || "weekly",
+    let savedCount = 0;
+    for (const r of records) {
+      const res = await saveMisCommitment({
+        ...r,
         date_start: r.date_start || defaultDates.startDate,
         date_end: r.date_end || defaultDates.endDate,
-        user_name: r.user_name,
-        company: r.company || "botivate",
-        department: r.department || "General",
-        designation: r.designation || "Employee",
-        target: Number(r.target) || 0,
-        actual_work_done: Number(r.actualWorkDone ?? r.actual_work_done) || 0,
-        percent_done: Number(r.percentDone ?? r.percent_done) || 0,
-        percent_done_on_time: Number(r.percentDoneOnTime ?? r.percent_done_on_time) || 0,
-        percent_not_done: Number(r.percent_not_done ?? currentNotDone),
-        percent_not_done_on_time: Number(r.percent_not_done_on_time ?? currentNotDoneOnTime),
-        total_work_done: Number(r.totalWorkDone ?? r.total_work_done) || 0,
-        pending: Number(r.pending) || 0,
-        all_pending: Number(r.allPending ?? r.all_pending) || 0,
-        score: r.score || "Positive (+)",
-        commitment: r.commitment || "",
-        status: r.status || "pending",
-        recorded_by: localStorage.getItem("user-name") || "Admin",
-        updated_at: new Date().toISOString(),
-      };
-    });
-
-    // 1. Update local storage
-    const localList = getLocalCommitments();
-    payload.forEach((p) => {
-      const idx = localList.findIndex(
-        (c) =>
-          c.user_name === p.user_name &&
-          String(c.date_start).split("T")[0] === String(p.date_start).split("T")[0] &&
-          String(c.date_end).split("T")[0] === String(p.date_end).split("T")[0]
-      );
-      if (idx >= 0) {
-        localList[idx] = { ...localList[idx], ...p };
-      } else {
-        localList.push(p);
-      }
-    });
-    saveLocalCommitments(localList);
-
-    // 2. Try Supabase
-    try {
-      await supabase
-        .from("mis_commitments")
-        .upsert(payload, { onConflict: "user_name,date_start,date_end,period_type" });
-    } catch (sbErr) {
-      console.warn("Supabase saveBulkCommitments note:", sbErr?.message || sbErr);
+        period_type: r.period_type || defaultDates.periodType || "weekly",
+        source: r.source || source,
+      });
+      if (!res.error && !res.skippedManual) savedCount += 1;
     }
-
-    return { success: true, count: payload.length, error: null };
+    return { success: true, count: savedCount, error: null };
   } catch (err) {
     console.error("saveBulkCommitments error:", err);
     return { success: false, count: 0, error: err };
@@ -404,8 +463,252 @@ export async function saveBulkCommitments(records = [], defaultDates = {}) {
 }
 
 /**
- * Fetch KPI & KRA configuration and role details for a user
+ * Delete a commitment record (Section 5: DELETE /mis/commitments/:id)
  */
+export async function deleteMisCommitment(record) {
+  try {
+    const localList = getLocalCommitments();
+    const key = typeof record === "object" ? commitmentKey(record) : null;
+    const id = typeof record === "object" ? record.id : record;
+
+    const filteredLocal = localList.filter((c) => {
+      if (id && c.id === id) return false;
+      if (key && commitmentKey(c) === key) return false;
+      return true;
+    });
+    saveLocalCommitments(filteredLocal);
+
+    if (id && !String(id).startsWith("local-") && !String(id).startsWith("seed-")) {
+      await supabase.from("mis_commitments").delete().eq("id", id);
+    } else if (typeof record === "object" && record.user_name && record.date_start) {
+      await supabase
+        .from("mis_commitments")
+        .delete()
+        .eq("user_name", record.user_name)
+        .eq("date_start", String(record.date_start).split("T")[0])
+        .eq("date_end", String(record.date_end).split("T")[0]);
+    }
+    return { error: null };
+  } catch (err) {
+    console.error("deleteMisCommitment error:", err);
+    return { error: err };
+  }
+}
+
+// ============================================================================
+// PERIOD SNAPSHOTS (Section 4.1) & AUTO-SUBMIT SETTINGS (Section 4.3)
+// ============================================================================
+
+export async function fetchPeriodSnapshots({
+  periodType = "weekly",
+  fromDate = null,
+  toDate = null,
+} = {}) {
+  const loggedUser = localStorage.getItem("user-name") || "";
+  const loggedRole = localStorage.getItem("role") || "";
+  const fullAccess = hasFullMisAccess(loggedRole, loggedUser);
+  const pType = String(periodType || "weekly").toLowerCase();
+
+  let rows = [];
+  try {
+    let q = supabase
+      .from("mis_snapshots")
+      .select("*")
+      .eq("period_type", pType)
+      .order("date_start", { ascending: false });
+    if (fromDate) q = q.gte("date_start", fromDate);
+    if (toDate) q = q.lte("date_end", toDate);
+    if (!fullAccess && loggedUser) q = q.eq("user_name", loggedUser);
+    const { data, error } = await q;
+    if (!error && Array.isArray(data)) rows = data;
+  } catch {
+    // Table may not exist yet; local cache handles seamlessly
+  }
+
+  const local = getLocalSnapshots().filter(
+    (s) => String(s.period_type || "weekly").toLowerCase() === pType,
+  );
+  const map = new Map();
+  const snapKey = (s) =>
+    `${String(s.company || "Botivate").toLowerCase()}:::${String(s.user_name || "").toLowerCase()}:::${String(s.period_type || "weekly").toLowerCase()}:::${String(s.date_start || "").split("T")[0]}`;
+
+  [...rows, ...local].forEach((s) => {
+    const k = snapKey(s);
+    if (!map.has(k)) map.set(k, s);
+  });
+
+  let merged = Array.from(map.values());
+  if (!fullAccess && loggedUser) {
+    const uLower = loggedUser.trim().toLowerCase();
+    merged = merged.filter(
+      (s) => String(s.user_name || "").trim().toLowerCase() === uLower,
+    );
+  }
+  if (fromDate) merged = merged.filter((s) => s.date_start >= fromDate);
+  if (toDate) merged = merged.filter((s) => s.date_end <= toDate);
+
+  return merged.sort((a, b) =>
+    String(b.date_start || "").localeCompare(String(a.date_start || "")),
+  );
+}
+
+/**
+ * Freeze a closed period snapshot using the exact same live dashboard function (Section 4.1).
+ */
+export async function capturePeriodSnapshot({
+  periodType = "weekly",
+  startDate,
+  endDate,
+  companyFilter = "all",
+} = {}) {
+  const pType = String(periodType || "weekly").toLowerCase();
+  const range =
+    startDate && endDate
+      ? { startDate, endDate, periodType: pType }
+      : getClosedPreviousPeriodRange(pType);
+
+  const live = await fetchLiveMisDashboardData({
+    startDate: range.startDate,
+    endDate: range.endDate,
+    periodType: pType,
+    selectedUsers: ["all"],
+    companyFilter,
+  });
+
+  const snapshotRows = (live.peopleRows || []).map((r) => ({
+    id: `snap-${pType}-${range.startDate}-${r.user_name}`,
+    period_type: pType,
+    date_start: range.startDate,
+    date_end: range.endDate,
+    user_name: r.user_name,
+    company: r.company || "Botivate",
+    department: r.department || "General",
+    designation: r.designation || "Employee",
+    target: r.target,
+    actual_work_done: r.actualWorkDone,
+    total_work_done: r.totalWorkDone,
+    percent_done: r.percentDone,
+    percent_done_on_time: r.percentDoneOnTime,
+    percent_not_done: r.currentPercentNotDone,
+    percent_not_done_on_time: r.currentPercentNotDoneOnTime,
+    pending: r.pending,
+    all_pending: r.allPending,
+    score: r.score,
+    captured_at: new Date().toISOString(),
+  }));
+
+  // Upsert local cache
+  const existing = getLocalSnapshots();
+  const snapKey = (s) =>
+    `${String(s.company || "Botivate").toLowerCase()}:::${String(s.user_name || "").toLowerCase()}:::${String(s.period_type || "weekly").toLowerCase()}:::${String(s.date_start || "").split("T")[0]}`;
+  const map = new Map(existing.map((s) => [snapKey(s), s]));
+  snapshotRows.forEach((s) => map.set(snapKey(s), s));
+  saveLocalSnapshots(Array.from(map.values()));
+
+  // Best-effort Supabase persistence
+  try {
+    if (snapshotRows.length > 0) {
+      const dbRows = snapshotRows.map((row) => {
+        const copy = { ...row };
+        delete copy.id;
+        return copy;
+      });
+      await supabase
+        .from("mis_snapshots")
+        .upsert(dbRows, {
+          onConflict: "company,user_name,period_type,date_start",
+        });
+    }
+  } catch {
+    // Graceful local persistence if table not created yet
+  }
+
+  return { count: snapshotRows.length, range, rows: snapshotRows };
+}
+
+export async function fetchAutoSubmitSetting() {
+  try {
+    const { data, error } = await supabase
+      .from("mis_auto_submit_settings")
+      .select("*")
+      .limit(1)
+      .maybeSingle();
+    if (!error && data) {
+      return {
+        enabled: Boolean(data.enabled),
+        period: String(data.period || "weekly").toLowerCase(),
+      };
+    }
+  } catch {
+    // ignore if table absent
+  }
+
+  try {
+    const raw = localStorage.getItem(MIS_AUTOSUBMIT_STORAGE_KEY);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore parse errors
+  }
+
+  return { enabled: false, period: "weekly" };
+}
+
+export async function saveAutoSubmitSetting({ enabled, period = "weekly" }) {
+  const payload = {
+    enabled: Boolean(enabled),
+    period: String(period || "weekly").toLowerCase(),
+    updated_at: new Date().toISOString(),
+  };
+  try {
+    localStorage.setItem(MIS_AUTOSUBMIT_STORAGE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore storage errors
+  }
+  try {
+    await supabase
+      .from("mis_auto_submit_settings")
+      .upsert({ id: 1, ...payload }, { onConflict: "id" });
+  } catch {
+    // ignore if table absent
+  }
+  return payload;
+}
+
+/**
+ * Section 4.3: Auto-submit closed period commitments with source="AUTO".
+ * Skips target=0 and never overwrites existing MANUAL commitments.
+ */
+export async function runAutoSubmitForPreviousPeriod({ period = "weekly" } = {}) {
+  const range = getClosedPreviousPeriodRange(period);
+  const live = await fetchLiveMisDashboardData({
+    startDate: range.startDate,
+    endDate: range.endDate,
+    periodType: range.periodType,
+    selectedUsers: ["all"],
+  });
+
+  const eligible = (live.peopleRows || []).filter((r) => r.target > 0);
+  const records = eligible.map((r) => ({
+    ...r,
+    date_start: range.startDate,
+    date_end: range.endDate,
+    period_type: range.periodType,
+    percent_not_done: r.currentPercentNotDone,
+    percent_not_done_on_time: r.currentPercentNotDoneOnTime,
+    commitment:
+      r.commitment || getDefaultRoleCommitment(r, r.allPending, r.target),
+    status: r.pending === 0 ? "achieved" : "pending",
+    source: "AUTO",
+  }));
+
+  const res = await saveBulkCommitments(records, range, "AUTO");
+  return { ...res, range };
+}
+
+// ============================================================================
+// KPI/KRA & ENTERPRISE TOOLS
+// ============================================================================
+
 export async function fetchUserKpiKra(username) {
   try {
     if (!username) return null;
@@ -421,10 +724,9 @@ export async function fetchUserKpiKra(username) {
 
     if (data) return data;
 
-    // Fallback: build baseline from users table
     const { data: uData } = await supabase
       .from("users")
-      .select("user_name, role, department, division, Designation, reported_by")
+      .select("user_name, role, department, division, Designation, reported_by, page_access")
       .eq("user_name", username)
       .maybeSingle();
 
@@ -438,6 +740,7 @@ export async function fetchUserKpiKra(username) {
       key_reporting_person: uData?.reported_by || "N/A",
       collaborative_team: [],
       scoring_notes: "Standard performance scoring matrix applies.",
+      _misSections: uData ? Array.from(getUserMisProfile(uData).misSections) : [],
     };
   } catch (err) {
     console.error("fetchUserKpiKra error:", err);
@@ -445,9 +748,6 @@ export async function fetchUserKpiKra(username) {
   }
 }
 
-/**
- * Update or save KPI/KRA for a user
- */
 export async function saveUserKpiKra(data) {
   try {
     const payload = {
@@ -477,9 +777,6 @@ export async function saveUserKpiKra(data) {
   }
 }
 
-/**
- * Fetch Enterprise Tools Architecture (Systems & Resources)
- */
 export async function fetchSystemsResources() {
   try {
     const { data, error } = await supabase
@@ -497,411 +794,181 @@ export async function fetchSystemsResources() {
   }
 }
 
-/**
- * Live MIS Data Calculation Engine
- * Aggregates live task metrics across Checklist, Delegation, Maintenance, Repair
- * combined with prior commitments.
- */
+// ============================================================================
+// LIVE MIS DASHBOARD ENGINE (Section 2, 3, 4, 5)
+// ============================================================================
+
 export async function fetchLiveMisDashboardData({
   startDate,
   endDate,
-  periodType = "weekly",
+  periodType = null,
   selectedUser = "all",
+  selectedUsers = null,
+  companyFilter = "all",
   department = "all",
 } = {}) {
   try {
-    const users = await fetchMisUsers();
+    const loggedUser = localStorage.getItem("user-name") || "";
+    const loggedRole = localStorage.getItem("role") || "";
+    const fullAccess = hasFullMisAccess(loggedRole, loggedUser);
 
-    // Parse period start & end bounds
-    const startObj = parseDateSafe(startDate) || new Date();
-    const endObj = parseDateSafe(endDate) || new Date();
-    const startMs = new Date(startObj.getFullYear(), startObj.getMonth(), startObj.getDate()).getTime();
-    const endMs = new Date(endObj.getFullYear(), endObj.getMonth(), endObj.getDate(), 23, 59, 59, 999).getTime();
+    const effectivePeriodType =
+      periodType || detectPeriodKind(startDate, endDate);
 
-    const now = new Date();
-    const todayEndMs = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999).getTime();
+    const allUsers = await fetchMisUsers();
 
-    // 1. Fetch from all task tables using fetchAllRows with select('*') so it NEVER fails on column names
-    const fetchTasksSafe = async (primaryTable, fallbackTable = null) => {
-      try {
-        const rows = await fetchAllRows(() => supabase.from(primaryTable).select("*"));
-        if (rows && rows.length > 0) return rows;
-      } catch (err) {
-        console.warn(`Could not fetch from ${primaryTable}:`, err?.message || err);
+    // Enforce role scoping (Section 5: restricted users only ever see themselves)
+    let scopedUsers = allUsers;
+    if (!fullAccess && loggedUser) {
+      const targetLower = loggedUser.trim().toLowerCase();
+      scopedUsers = allUsers.filter(
+        (u) => u.user_name.trim().toLowerCase() === targetLower,
+      );
+    } else {
+      if (Array.isArray(selectedUsers) && selectedUsers.length > 0 && !selectedUsers.includes("all")) {
+        const wanted = new Set(selectedUsers.map((n) => String(n).toLowerCase()));
+        scopedUsers = scopedUsers.filter((u) =>
+          wanted.has(u.user_name.toLowerCase()),
+        );
+      } else if (selectedUser && selectedUser !== "all") {
+        scopedUsers = scopedUsers.filter((u) => u.user_name === selectedUser);
       }
-      if (fallbackTable) {
-        try {
-          return await fetchAllRows(() => supabase.from(fallbackTable).select("*"));
-        } catch (fbErr) {
-          console.warn(`Fallback fetch from ${fallbackTable} failed:`, fbErr?.message || fbErr);
-        }
+      if (companyFilter && companyFilter !== "all") {
+        scopedUsers = scopedUsers.filter(
+          (u) => String(u.company || "").toLowerCase() === companyFilter.toLowerCase(),
+        );
       }
-      return [];
-    };
+      if (department && department !== "all") {
+        scopedUsers = scopedUsers.filter((u) => u.department === department);
+      }
+    }
 
-    const [
-      checklistTasks,
-      delegationTasks,
-      maintenanceTasks,
-      repairTasks,
-      eaTasks,
-      currentCommitmentsRes,
-      prevCommitmentsRes,
-    ] = await Promise.all([
-      fetchTasksSafe("checklist"),
-      fetchTasksSafe("delegation"),
-      fetchTasksSafe("maintenance_tasks", "maintenance"),
-      fetchTasksSafe("repair_tasks", "repair"),
-      fetchTasksSafe("ea_tasks"),
-      supabase
-        .from("mis_commitments")
-        .select("*")
-        .eq("date_start", startDate)
-        .eq("date_end", endDate)
-        .eq("period_type", periodType),
-      supabase
-        .from("mis_commitments")
-        .select("*")
-        .lt("date_end", startDate)
-        .order("date_end", { ascending: false }),
+    const startMs = startOfDayMs(startDate) ?? startOfDayMs(new Date());
+    const endMs = endOfDayMs(endDate) ?? endOfDayMs(new Date());
+    const nowMs = Date.now();
+
+    const [allWorkItems, allCommitments] = await Promise.all([
+      fetchAllMisWorkItems(scopedUsers),
+      fetchCommitmentHistory({ periodType: effectivePeriodType }),
     ]);
 
-    // Calculate previous period range for last week's task analysis
-    const prevRange = getPreviousPeriodRange(startDate, endDate, periodType);
+    // Latest commitment of the same period kind strictly BEFORE or matching current window
+    const lastCommitmentByUser = new Map();
+    const currentCommitmentByUser = new Map();
 
-    // Merge Supabase commitments with local storage cache so commitments are NEVER lost
-    const localCommitments = getLocalCommitments();
-    const currentCommitments = [...(currentCommitmentsRes?.data || [])];
-    const prevCommitments = [...(prevCommitmentsRes?.data || [])];
+    allCommitments.forEach((c) => {
+      const uLower = String(c.user_name || "").trim().toLowerCase();
+      if (!uLower) return;
+      const cStart = String(c.date_start || "").split("T")[0];
+      const cEnd = String(c.date_end || "").split("T")[0];
 
-    localCommitments.forEach((lc) => {
-      const s = String(lc.date_start).split("T")[0];
-      const e = String(lc.date_end).split("T")[0];
-      const isCurrent = s === startDate && e === endDate;
-      const uNameLower = (lc.user_name || "").toLowerCase();
-      if (isCurrent) {
-        if (!currentCommitments.some((c) => (c.user_name || "").toLowerCase() === uNameLower)) {
-          currentCommitments.push(lc);
+      if (cStart === startDate && cEnd === endDate) {
+        if (!currentCommitmentByUser.has(uLower)) {
+          currentCommitmentByUser.set(uLower, c);
         }
-      } else {
-        if (!prevCommitments.some((c) => (c.user_name || "").toLowerCase() === uNameLower && String(c.date_start).split("T")[0] === s)) {
-          prevCommitments.push(lc);
+      } else if (cStart < startDate) {
+        const existing = lastCommitmentByUser.get(uLower);
+        if (!existing || cStart > String(existing.date_start || "").split("T")[0]) {
+          lastCommitmentByUser.set(uLower, c);
         }
       }
     });
 
-    console.log("MIS Aggregation Engine Raw Tasks Count:", {
-      checklist: checklistTasks.length,
-      delegation: delegationTasks.length,
-      maintenance: maintenanceTasks.length,
-      repair: repairTasks.length,
-      ea: eaTasks.length,
-      currentCommitments: currentCommitments.length,
-      prevCommitments: prevCommitments.length,
-    });
+    const prevRange = getPreviousPeriodRange(
+      startDate,
+      endDate,
+      effectivePeriodType,
+    );
 
-    // Map previous commitments by user_name
-    const prevCommitmentMap = new Map();
-    prevCommitments.forEach((pc) => {
-      const u = (pc.user_name || "").trim().toLowerCase();
-      if (!prevCommitmentMap.has(u)) {
-        prevCommitmentMap.set(u, pc);
-      }
-    });
-
-    // Map current commitments by user_name
-    const currentCommitmentMap = new Map();
-    currentCommitments.forEach((cc) => {
-      const u = (cc.user_name || "").trim().toLowerCase();
-      currentCommitmentMap.set(u, cc);
-    });
-
-    // Combine all tasks
-    const allTasks = [
-      ...checklistTasks.map((t) => ({ ...t, _sys: "checklist" })),
-      ...delegationTasks.map((t) => ({ ...t, _sys: "delegation" })),
-      ...maintenanceTasks.map((t) => ({ ...t, _sys: "maintenance" })),
-      ...repairTasks.map((t) => ({ ...t, _sys: "repair" })),
-      ...eaTasks.map((t) => ({ ...t, _sys: "ea" })),
-    ];
-
-    // Helper: determine if task is completed
-    const isCompleted = (t) => {
-      if (t.submission_date) return true;
-      const statusLower = String(t.status || "").toLowerCase().trim();
-      if (
-        statusLower === "yes" ||
-        statusLower === "done" ||
-        statusLower === "approved" ||
-        statusLower.includes("done") ||
-        statusLower.includes("completed") ||
-        statusLower.includes("pending approval") ||
-        statusLower.includes("approved")
-      ) {
-        return true;
-      }
-      if (t.admin_done === true) return true;
-      return false;
-    };
-
-    // Helper: determine if task was completed on time
-    const isOnTime = (t) => {
-      if (!isCompleted(t)) return false;
-      if (!t.submission_date) return true;
-      const subD = parseDateSafe(t.submission_date);
-      const dueD = parseDateSafe(t.planned_date || t.task_start_date || t.created_at);
-      if (!subD || !dueD) return true;
-      const subMs = new Date(subD.getFullYear(), subD.getMonth(), subD.getDate()).getTime();
-      const dueMs = new Date(dueD.getFullYear(), dueD.getMonth(), dueD.getDate()).getTime();
-      return subMs <= dueMs;
-    };
-
-    // Filter users list based on selectedUser / department
-    let filteredUsers = users;
-    if (selectedUser && selectedUser !== "all") {
-      filteredUsers = filteredUsers.filter((u) => u.user_name === selectedUser);
-    }
-    if (department && department !== "all") {
-      filteredUsers = filteredUsers.filter((u) => u.department === department);
-    }
-
-    // Build per-person metrics
-    const peopleRows = filteredUsers.map((u) => {
-      const uName = (u.user_name || "").trim();
+    const peopleRows = scopedUsers.map((u) => {
+      const uName = u.user_name.trim();
       const uLower = uName.toLowerCase();
 
-      // Tasks assigned to this user across all task systems
-      const userTasks = allTasks.filter((t) => {
-        const assignedName = (t.assigned_person || t.name || t.doer_name || t.doer || t.filled_by || t.user_name || "").trim().toLowerCase();
-        return assignedName === uLower;
+      const stats = countWorkForUser(allWorkItems, u, {
+        startMs,
+        endMs,
+        nowMs,
       });
 
-      // Filter tasks within THIS PERIOD (between startMs and endMs)
-      const periodTasks = userTasks.filter((t) => {
-        const pDate = parseDateSafe(t.planned_date || t.task_start_date || t.created_at);
-        if (!pDate) return false;
-        const pMs = new Date(pDate.getFullYear(), pDate.getMonth(), pDate.getDate()).getTime();
-        return pMs >= startMs && pMs <= endMs;
-      });
+      const lastC = lastCommitmentByUser.get(uLower);
+      const currC = currentCommitmentByUser.get(uLower);
 
-      const target = periodTasks.length;
-      const completedTasks = periodTasks.filter(isCompleted);
-      const actualWorkDone = completedTasks.length;
-      const onTimeTasks = completedTasks.filter(isOnTime);
-
-      const percentDoneVal = target > 0 ? (actualWorkDone / target) * 100 : null;
-      const percentDoneOnTimeVal = actualWorkDone > 0 ? (onTimeTasks.length / actualWorkDone) * 100 : null;
-
-      // Pending in period
-      const pendingPeriod = target - actualWorkDone;
-
-      // Unique task key generator to prevent double-counting across merged systems
-      const getTaskUniqueKey = (t, idx) =>
-        t._sys && t.id ? `${t._sys}_${t.id}` : t.id ? String(t.id) : `${t._sys || "task"}_${t.task_name || t.title || "item"}_${t.planned_date || idx}`;
-
-      // Tasks executed/submitted during THIS PERIOD (includes completed period tasks + backlog tasks cleared this period)
-      const periodSubmittedTasks = userTasks.filter((t) => {
-        if (!isCompleted(t)) return false;
-        if (!t.submission_date) return false;
-        const sDate = parseDateSafe(t.submission_date);
-        if (!sDate) return false;
-        const sMs = new Date(sDate.getFullYear(), sDate.getMonth(), sDate.getDate()).getTime();
-        return sMs >= startMs && sMs <= endMs;
-      });
-
-      // Total work done during THIS PERIOD (period tasks completed + any backlog tasks submitted in this period)
-      const doneTaskKeys = new Set();
-      completedTasks.forEach((t, i) => doneTaskKeys.add(getTaskUniqueKey(t, i)));
-      periodSubmittedTasks.forEach((t, i) => doneTaskKeys.add(getTaskUniqueKey(t, i)));
-      const totalWorkDone = doneTaskKeys.size;
-
-      // Total completed tasks across entire tenure/history (lifetime achievement)
-      const lifetimeWorkDone = userTasks.filter(isCompleted).length;
-
-      // Cumulative backlog (All Pending till today across entire history)
-      const allPending = userTasks.filter((t) => {
-        if (isCompleted(t)) return false;
-        const pDate = parseDateSafe(t.planned_date || t.task_start_date || t.created_at);
-        if (!pDate) return true;
-        const pMs = new Date(pDate.getFullYear(), pDate.getMonth(), pDate.getDate()).getTime();
-        return pMs <= todayEndMs;
-      }).length;
-
-      // Tasks of this user in PREVIOUS PERIOD (last week)
-      const prevPeriodTasks = userTasks.filter((t) => {
-        const pDate = parseDateSafe(t.planned_date || t.task_start_date || t.created_at);
-        if (!pDate) return false;
-        const pMs = new Date(pDate.getFullYear(), pDate.getMonth(), pDate.getDate()).getTime();
-        return pMs >= prevRange.startMs && pMs <= prevRange.endMs;
-      });
-
-      const prevTarget = prevPeriodTasks.length;
-      const prevCompleted = prevPeriodTasks.filter(isCompleted).length;
-      const prevOnTime = prevPeriodTasks.filter(isOnTime).length;
-
-      let autoPlannedPercentNotDone = 0;
-      let autoPlannedPercentNotDoneOnTime = 0;
-
-      if (prevTarget > 0) {
-        autoPlannedPercentNotDone = Math.max(0, Math.round(((prevTarget - prevCompleted) / prevTarget) * 100));
-      }
-      if (prevCompleted > 0) {
-        autoPlannedPercentNotDoneOnTime = Math.max(0, Math.round(((prevCompleted - prevOnTime) / prevCompleted) * 100));
+      // Previous period fallback if no saved commitment yet
+      let fallbackNotDone = 0;
+      let fallbackLate = 0;
+      if (!lastC) {
+        const prevStats = countWorkForUser(allWorkItems, u, {
+          startMs: prevRange.startMs,
+          endMs: prevRange.endMs,
+          nowMs,
+        });
+        fallbackNotDone = prevStats.weeklyWorkDone;
+        fallbackLate = prevStats.weeklyWorkDoneOnTime;
       }
 
-      // Last week commitment data
-      const lastCommitment = prevCommitmentMap.get(uLower);
-      const currentCommitment = currentCommitmentMap.get(uLower);
-
-      // If a saved commitment exists, use its percentages; otherwise automatically use actual previous week metrics!
       const plannedPercentNotDone =
-        lastCommitment?.percent_not_done !== undefined && lastCommitment?.percent_not_done !== null
-          ? Number(lastCommitment.percent_not_done)
-          : autoPlannedPercentNotDone;
+        lastC?.percent_not_done !== undefined && lastC?.percent_not_done !== null
+          ? Number(lastC.percent_not_done)
+          : fallbackNotDone;
 
       const plannedPercentNotDoneOnTime =
-        lastCommitment?.percent_not_done_on_time !== undefined && lastCommitment?.percent_not_done_on_time !== null
-          ? Number(lastCommitment.percent_not_done_on_time)
-          : autoPlannedPercentNotDoneOnTime;
+        lastC?.percent_not_done_on_time !== undefined &&
+        lastC?.percent_not_done_on_time !== null
+          ? Number(lastC.percent_not_done_on_time)
+          : fallbackLate;
 
       const commitmentText =
-        currentCommitment?.commitment ||
-        lastCommitment?.commitment ||
-        getDefaultRoleCommitment(u, allPending, target);
+        lastC?.commitment ||
+        currC?.commitment ||
+        "";
 
-      const currentPercentNotDone = percentDoneVal !== null ? Math.max(0, Math.round(100 - percentDoneVal)) : (target > 0 ? 100 : 0);
-      const currentPercentNotDoneOnTime = percentDoneOnTimeVal !== null ? Math.max(0, Math.round(100 - percentDoneOnTimeVal)) : 0;
-
-      // Individual score status
       let scoreCategory = "Positive (+)";
-      if (percentDoneVal !== null) {
-        if (percentDoneVal < 50) {
-          scoreCategory = "Needs Improvement (-)";
-        } else if (percentDoneVal < 80) {
-          scoreCategory = "Average (~ )";
-        }
+      if (stats.percentDone !== null) {
+        if (stats.percentDone < 50) scoreCategory = "Needs Improvement (-)";
+        else if (stats.percentDone < 80) scoreCategory = "Average (~ )";
       }
 
       return {
         id: u.id || uName,
         user_name: uName,
-        company: u.company || "botivate",
+        company: u.company || "Botivate",
         department: u.department || "General",
         designation: u.designation || "Employee",
         profile_image: u.profile_image || null,
-        target,
-        actualWorkDone,
-        percentDone: percentDoneVal !== null ? Math.round(percentDoneVal) : null,
-        percentDoneOnTime: percentDoneOnTimeVal !== null ? Math.round(percentDoneOnTimeVal) : null,
-        totalWorkDone,
-        lifetimeWorkDone,
-        pending: pendingPeriod > 0 ? pendingPeriod : 0,
-        allPending,
+        target: stats.target,
+        actualWorkDone: stats.actualWorkDone,
+        totalWorkDone: stats.totalWorkDone,
+        percentDone: stats.percentDone,
+        percentDoneOnTime: stats.percentDoneOnTime,
+        weeklyWorkDone: stats.weeklyWorkDone,
+        weeklyWorkDoneOnTime: stats.weeklyWorkDoneOnTime,
+        currentPercentNotDone: stats.currentPercentNotDone,
+        currentPercentNotDoneOnTime: stats.currentPercentNotDoneOnTime,
+        pending: stats.pending,
+        lateCount: stats.lateCount,
+        allPending: stats.allPending,
+        scoreNum: stats.score,
         score: scoreCategory,
-        // Last week commitment fields
         plannedPercentNotDone: Math.round(plannedPercentNotDone),
         plannedPercentNotDoneOnTime: Math.round(plannedPercentNotDoneOnTime),
-        currentPercentNotDone,
-        currentPercentNotDoneOnTime,
         commitment: commitmentText,
+        lastCommitmentSource: lastC?.source || null,
+        nextCommitmentSaved: currC?.commitment || "",
+        nextPlannedNotDoneSaved: currC?.percent_not_done ?? null,
+        nextPlannedLateSaved: currC?.percent_not_done_on_time ?? null,
+        misSectionsCount: stats.misSectionsCount,
+        breakdownBySection: stats.breakdownBySection,
       };
     });
 
-    // 2. Compute Top KPI Cards
-    const totalEmployees = peopleRows.length;
-    const totalTarget = peopleRows.reduce((sum, r) => sum + r.target, 0);
-    const totalCompleted = peopleRows.reduce((sum, r) => sum + r.actualWorkDone, 0);
-    const totalPendingPeriod = peopleRows.reduce((sum, r) => sum + r.pending, 0);
-    const totalAllPending = peopleRows.reduce((sum, r) => sum + r.allPending, 0);
-    const completionRate = totalTarget > 0 ? Math.round((totalCompleted / totalTarget) * 100) : 0;
-
-    let overallScore = "Positive (+)";
-    if (totalTarget > 0 && completionRate < 50) {
-      overallScore = "Needs Improvement (-)";
-    } else if (totalTarget > 0 && completionRate < 75) {
-      overallScore = "Average (~ )";
-    }
-
-    // 3. Analytics: Top 5 Best Performers
-    const sortedBest = [...peopleRows].sort((a, b) => {
-      const pDoneA = a.percentDone ?? -1;
-      const pDoneB = b.percentDone ?? -1;
-      if (pDoneB !== pDoneA) return pDoneB - pDoneA;
-      const onTimeA = a.percentDoneOnTime ?? -1;
-      const onTimeB = b.percentDoneOnTime ?? -1;
-      if (onTimeB !== onTimeA) return onTimeB - onTimeA;
-      return b.actualWorkDone - a.actualWorkDone;
-    });
-    const topBestPerformers = sortedBest.slice(0, 5);
-
-    // 4. Analytics: Pending Tasks by User
-    const sortedPending = [...peopleRows].sort((a, b) => b.allPending - a.allPending || b.pending - a.pending);
-    const topPendingByUser = sortedPending.slice(0, 5);
-
-    // 5. Analytics: Top 5 Worst Performers
-    const sortedWorst = [...peopleRows].sort((a, b) => {
-      const pDoneA = a.percentDone ?? 0;
-      const pDoneB = b.percentDone ?? 0;
-      if (pDoneA !== pDoneB) return pDoneA - pDoneB;
-      return b.allPending - a.allPending;
-    });
-    const topWorstPerformers = sortedWorst.slice(0, 5);
-
-    // 6. Analytics: Department Scores
-    const deptMap = new Map();
-    peopleRows.forEach((r) => {
-      const d = r.department || "General";
-      if (!deptMap.has(d)) {
-        deptMap.set(d, {
-          department: d,
-          company: r.company || "botivate",
-          peopleCount: 0,
-          target: 0,
-          actualWorkDone: 0,
-          totalWorkDone: 0,
-          pending: 0,
-          allPending: 0,
-          onTimeCount: 0,
-        });
-      }
-      const entry = deptMap.get(d);
-      entry.peopleCount += 1;
-      entry.target += r.target;
-      entry.actualWorkDone += r.actualWorkDone;
-      entry.totalWorkDone += r.totalWorkDone;
-      entry.pending += r.pending;
-      entry.allPending += r.allPending;
-      if (r.percentDoneOnTime !== null) {
-        entry.onTimeCount += Math.round((r.percentDoneOnTime * r.actualWorkDone) / 100);
-      }
-    });
-
-    const departmentScores = Array.from(deptMap.values()).map((d) => {
-      const pctDone = d.target > 0 ? (d.actualWorkDone / d.target) * 100 : 0;
-      const pctOnTime = d.actualWorkDone > 0 ? (d.onTimeCount / d.actualWorkDone) * 100 : 0;
-      return {
-        ...d,
-        pending: d.pending,
-        percentDone: Number(pctDone.toFixed(1)),
-        percentDoneOnTime: Number(pctOnTime.toFixed(1)),
-      };
-    });
+    const summary = computeDashboardSummaryFromRows(peopleRows);
 
     return {
-      kpiCards: {
-        totalEmployees,
-        totalTarget,
-        completed: totalCompleted,
-        pendingPeriod: totalPendingPeriod,
-        allPending: totalAllPending,
-        completionRate,
-        overallScore,
-      },
+      ...summary,
       peopleRows,
-      topBestPerformers,
-      topPendingByUser,
-      topWorstPerformers,
-      departmentScores,
+      companies: Array.from(
+        new Set(allUsers.map((u) => u.company).filter(Boolean)),
+      ).sort(),
     };
   } catch (err) {
     console.error("fetchLiveMisDashboardData unexpected error:", err);
@@ -920,6 +987,107 @@ export async function fetchLiveMisDashboardData({
       topPendingByUser: [],
       topWorstPerformers: [],
       departmentScores: [],
+      companies: [],
     };
   }
+}
+
+/**
+ * Section 2.2: Computes KPI cards + analytics directly from currently filtered rows in browser.
+ */
+export function computeDashboardSummaryFromRows(rows = []) {
+  const totalEmployees = rows.length;
+  const totalTarget = rows.reduce((sum, r) => sum + (r.target || 0), 0);
+  const completed = rows.reduce((sum, r) => sum + (r.actualWorkDone || 0), 0);
+  const pendingPeriod = rows.reduce((sum, r) => sum + (r.pending || 0), 0);
+  const allPending = rows.reduce((sum, r) => sum + (r.allPending || 0), 0);
+  const completionRate =
+    totalTarget > 0 ? Math.round((completed / totalTarget) * 100) : 0;
+
+  let overallScore = "Positive (+)";
+  if (totalTarget > 0 && completionRate < 50) {
+    overallScore = "Needs Improvement (-)";
+  } else if (totalTarget > 0 && completionRate < 75) {
+    overallScore = "Average (~ )";
+  }
+
+  const topBestPerformers = [...rows]
+    .sort((a, b) => {
+      const pDoneA = a.percentDone ?? -1;
+      const pDoneB = b.percentDone ?? -1;
+      if (pDoneB !== pDoneA) return pDoneB - pDoneA;
+      const onTimeA = a.percentDoneOnTime ?? -1;
+      const onTimeB = b.percentDoneOnTime ?? -1;
+      if (onTimeB !== onTimeA) return onTimeB - onTimeA;
+      return (b.actualWorkDone || 0) - (a.actualWorkDone || 0);
+    })
+    .slice(0, 5);
+
+  const topPendingByUser = [...rows]
+    .sort((a, b) => (b.allPending || 0) - (a.allPending || 0) || (b.pending || 0) - (a.pending || 0))
+    .slice(0, 5);
+
+  const topWorstPerformers = [...rows]
+    .sort((a, b) => {
+      const pDoneA = a.percentDone ?? 101;
+      const pDoneB = b.percentDone ?? 101;
+      if (pDoneA !== pDoneB) return pDoneA - pDoneB;
+      return (b.allPending || 0) - (a.allPending || 0);
+    })
+    .slice(0, 5);
+
+  const deptMap = new Map();
+  rows.forEach((r) => {
+    const d = r.department || "General";
+    if (!deptMap.has(d)) {
+      deptMap.set(d, {
+        department: d,
+        company: r.company || "Botivate",
+        peopleCount: 0,
+        target: 0,
+        actualWorkDone: 0,
+        totalWorkDone: 0,
+        pending: 0,
+        allPending: 0,
+        onTimeCount: 0,
+      });
+    }
+    const entry = deptMap.get(d);
+    entry.peopleCount += 1;
+    entry.target += r.target || 0;
+    entry.actualWorkDone += r.actualWorkDone || 0;
+    entry.totalWorkDone += r.totalWorkDone || 0;
+    entry.pending += r.pending || 0;
+    entry.allPending += r.allPending || 0;
+    if (r.actualWorkDone > 0) {
+      entry.onTimeCount += Math.max(0, r.actualWorkDone - (r.lateCount || 0));
+    }
+  });
+
+  const departmentScores = Array.from(deptMap.values()).map((d) => {
+    const pctDone = d.target > 0 ? (d.actualWorkDone / d.target) * 100 : 0;
+    const pctOnTime =
+      d.actualWorkDone > 0 ? (d.onTimeCount / d.actualWorkDone) * 100 : 0;
+    return {
+      ...d,
+      percentDone: Number(pctDone.toFixed(1)),
+      percentDoneOnTime: Number(pctOnTime.toFixed(1)),
+    };
+  });
+
+  return {
+    kpiCards: {
+      totalEmployees,
+      totalTarget,
+      completed,
+      pendingPeriod,
+      allPending,
+      completionRate,
+      overallScore,
+    },
+    topBestPerformers,
+    topPendingByUser,
+    topWorstPerformers,
+    departmentScores,
+  };
 }

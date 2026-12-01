@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import { useState, useEffect } from "react";
 import { Link } from "react-router-dom";
 import {
   Target,
@@ -21,18 +21,20 @@ import {
   fetchSystemsResources,
   fetchMisUsers,
   saveUserKpiKra,
+  hasFullMisAccess,
 } from "../services/misApi";
 import { exportKpiKraPdf } from "../services/misPdfExport";
 import SuccessGuidesModal from "../components/SuccessGuidesModal";
 import { useMagicToast } from "../../../context/MagicToastContext";
-import { isAdminOrSuperAdmin } from "../../../utils/roleUtils";
+import { PENDING_SYSTEMS } from "../../../services/pendingSummary/stageRegistry";
+import { getUserMisProfile } from "../services/misWorkEngine";
 
 export default function MisKpiKraPage() {
   const { showToast } = useMagicToast();
 
   const loggedInUser = localStorage.getItem("user-name") || "";
   const role = localStorage.getItem("role") || "";
-  const isUserAdmin = isAdminOrSuperAdmin(role, loggedInUser);
+  const isUserAdmin = hasFullMisAccess(role, loggedInUser);
 
   const [allUsers, setAllUsers] = useState([]);
   const [selectedUser, setSelectedUser] = useState(loggedInUser || "");
@@ -48,8 +50,12 @@ export default function MisKpiKraPage() {
   const [isEditing, setIsEditing] = useState(false);
   const [editFormData, setEditFormData] = useState({});
 
-  // Load user directory
+  // Load user directory (Admins/Company see all; others locked to self)
   useEffect(() => {
+    if (!isUserAdmin) {
+      setSelectedUser(loggedInUser);
+      return;
+    }
     fetchMisUsers().then((res) => {
       setAllUsers(res);
       if (res.length > 0) {
@@ -61,7 +67,8 @@ export default function MisKpiKraPage() {
         }
       }
     });
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isUserAdmin, loggedInUser]);
 
   // Fetch KPI/KRA data and systems resources
   const loadKpiDetails = async (uname) => {
@@ -134,8 +141,8 @@ export default function MisKpiKraPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
-          {/* User selector for Admin */}
-          {allUsers.length > 0 && (
+          {/* User selector for Admin/Company only */}
+          {isUserAdmin && allUsers.length > 0 && (
             <div className="flex items-center gap-2 px-3 py-1.5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs">
               <User className="w-3.5 h-3.5 text-slate-400" />
               <select
@@ -405,6 +412,55 @@ export default function MisKpiKraPage() {
               </div>
             </div>
           </div>
+
+          {/* MIS Work Pages Included for Selected User */}
+          {(() => {
+            const matchedUser = allUsers.find(
+              (u) => (u.user_name || "").toLowerCase() === (selectedUser || "").toLowerCase(),
+            );
+            const misPages = matchedUser
+              ? Array.from(getUserMisProfile(matchedUser).misSections)
+              : kpiData?._misSections || [];
+            const pageLabelMap = new Map();
+            PENDING_SYSTEMS.forEach((sys) => {
+              sys.stages.forEach((st) => {
+                pageLabelMap.set(st.pageId, `${sys.label} › ${st.label}`);
+              });
+            });
+
+            return (
+              <div className="p-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                      <span>MIS Work Scope ({selectedUser || "User"})</span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Checklist &amp; Delegation tasks are always included; stage pages below are included via the &quot;MIS&quot; permission switch.
+                    </p>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-xl bg-violet-50 dark:bg-violet-950/40 text-violet-700 dark:text-violet-300 border border-violet-200 dark:border-violet-800 text-xs font-bold">
+                    {misPages.length} Stage Page(s) Enabled
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                    ✓ Checklist &amp; Delegation (Always Included)
+                  </span>
+                  {misPages.map((pid) => (
+                    <span
+                      key={pid}
+                      className="px-3 py-1 rounded-full text-xs font-semibold bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
+                    >
+                      ✓ {pageLabelMap.get(pid) || pid}
+                    </span>
+                  ))}
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Bottom Card: Systems & Resources (Enterprise Tools Architecture) */}
           <div className="p-6 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">

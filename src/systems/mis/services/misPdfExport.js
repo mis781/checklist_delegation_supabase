@@ -9,7 +9,9 @@ export function exportMisDashboardPdf({
   peopleRows = [],
   dateRangeDisplay = "",
   periodType = "Weekly",
+  scoreMode = "positive",
 }) {
+  const isNeg = scoreMode === "negative";
   const doc = new jsPDF({ orientation: "landscape", unit: "pt", format: "a4" });
   const pageWidth = doc.internal.pageSize.getWidth();
 
@@ -21,12 +23,16 @@ export function exportMisDashboardPdf({
   doc.setFont("helvetica", "bold");
   doc.setFontSize(18);
   doc.setTextColor(255, 255, 255);
-  doc.text("MIS - WEEKLY REVIEW REPORT", 40, 36);
+  doc.text(`MIS - ${periodType.toUpperCase()} REVIEW REPORT`, 40, 36);
 
   doc.setFontSize(10);
   doc.setFont("helvetica", "normal");
   doc.setTextColor(220, 230, 255);
-  doc.text(`Period: ${dateRangeDisplay} (${periodType})  |  Generated on: ${new Date().toLocaleDateString()}`, 40, 50);
+  doc.text(
+    `Period: ${dateRangeDisplay} (${periodType})  |  Score Mode: ${isNeg ? "Negative (-)" : "Positive (+)"}  |  Generated: ${new Date().toLocaleDateString()}`,
+    40,
+    50,
+  );
 
   // Executive KPI Summary Bar
   doc.setFillColor(248, 250, 252);
@@ -62,15 +68,15 @@ export function exportMisDashboardPdf({
   const head = [
     [
       { content: "THIS PERIOD", colSpan: 9, styles: { halign: "center", fillColor: [241, 245, 249], textColor: [15, 23, 42], fontStyle: "bold" } },
-      { content: "LAST WEEK - COMMITMENT", colSpan: 3, styles: { halign: "center", fillColor: [254, 242, 242], textColor: [153, 27, 27], fontStyle: "bold" } },
+      { content: `LAST ${periodType.toUpperCase()} - COMMITMENT`, colSpan: 3, styles: { halign: "center", fillColor: [254, 242, 242], textColor: [153, 27, 27], fontStyle: "bold" } },
     ],
     [
       "NAME",
       "DESIGNATION",
       "TARGET",
       "ACTUAL DONE",
-      "% DONE",
-      "% ON TIME",
+      isNeg ? "% NOT DONE" : "% DONE",
+      isNeg ? "% LATE" : "% ON TIME",
       "TOTAL DONE",
       "PENDING",
       "ALL PENDING",
@@ -85,8 +91,16 @@ export function exportMisDashboardPdf({
     r.designation || "Employee",
     String(r.target || 0),
     String(r.actualWorkDone || 0),
-    r.percentDone !== null ? `${r.percentDone}%` : "—",
-    r.percentDoneOnTime !== null ? `${r.percentDoneOnTime}%` : "—",
+    r.percentDone !== null
+      ? isNeg
+        ? `${r.weeklyWorkDone > 0 ? `-${r.weeklyWorkDone}` : 0}%`
+        : `${r.percentDone}%`
+      : "—",
+    r.percentDoneOnTime !== null
+      ? isNeg
+        ? `${r.weeklyWorkDoneOnTime > 0 ? `-${r.weeklyWorkDoneOnTime}` : 0}%`
+        : `${r.percentDoneOnTime}%`
+      : "—",
     String(r.totalWorkDone || 0),
     String(r.pending || 0),
     String(r.allPending || 0),
