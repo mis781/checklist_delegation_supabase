@@ -209,10 +209,12 @@ export function transformDbRecordToFrontend(r) {
  * READ: Fetch All Purchase Returns (with all sub-entities joined)
  * =====================================================================
  */
-export async function fetchPurchaseReturns() {
+export async function fetchPurchaseReturns(options = {}) {
+  const { page, limit } = options || {};
+  const isPaginated = typeof page === "number" && typeof limit === "number";
   try {
     // Attempt PostgREST joined query first
-    const { data, error } = await supabase
+    let query = supabase
       .from("purchase_returns")
       .select(`
         *,
@@ -223,8 +225,15 @@ export async function fetchPurchaseReturns() {
         debit_notes:pr_debit_notes(*),
         dispatches:pr_dispatches(*),
         activity:pr_activity_log(*)
-      `)
+      `, isPaginated ? { count: "exact" } : undefined)
       .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data, error } = await query;
 
     const allowedDivs = getUserAllowedDivisions();
     const filterByDiv = (item) => {

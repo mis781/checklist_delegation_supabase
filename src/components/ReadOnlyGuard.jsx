@@ -75,14 +75,12 @@ export default function ReadOnlyGuard({ active, showBanner = true, children }) {
     };
 
     apply();
-    // Re-apply when React re-renders (new rows, opened modals, re-enabled buttons, changed labels)
+    // Re-apply when React adds/removes nodes (new rows, opened modals)
+    const targetNode = containerRef.current || document.body;
     const observer = new MutationObserver(schedule);
-    observer.observe(document.body, {
+    observer.observe(targetNode, {
       subtree: true,
       childList: true,
-      characterData: true,
-      attributes: true,
-      attributeFilter: ["disabled", "class"],
     });
     return () => {
       observer.disconnect();

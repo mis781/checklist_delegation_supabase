@@ -154,7 +154,7 @@ export default function ChatInboxPage() {
       } catch (err) {
         console.error("Background auto-refresh failed:", err);
       }
-    }, 5000);
+    }, 30000);
 
     return () => clearInterval(interval);
   }, [activeChatId]);

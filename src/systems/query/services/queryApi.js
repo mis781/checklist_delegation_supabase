@@ -73,18 +73,27 @@ export async function fetchUserQueries(username) {
 /**
  * Fetch all tickets (for admins / users with full tracker access)
  */
-export async function fetchAllQueries() {
+export async function fetchAllQueries(options = {}) {
+  const { page, limit } = options || {};
+  const isPaginated = typeof page === "number" && typeof limit === "number";
   try {
-    const { data, error } = await supabase
+    let query = supabase
       .from("query_tickets")
-      .select("*")
+      .select("*", isPaginated ? { count: "exact" } : undefined)
       .order("reported_date", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data, error, count } = await query;
 
     if (error) {
       console.error("Error fetching all queries:", error);
-      return { data: [], error };
+      return { data: [], count: 0, error };
     }
-    return { data: data || [], error: null };
+    return { data: data || [], count: count ?? (data?.length || 0), error: null };
   } catch (err) {
     console.error("Unexpected error in fetchAllQueries:", err);
     return { data: [], error: err };

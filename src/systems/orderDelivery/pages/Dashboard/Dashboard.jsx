@@ -83,9 +83,8 @@ export default function Dashboard() {
 
   useEffect(() => {
     loadData();
-    const interval = setInterval(loadData, 15000);
     window.addEventListener('focus', loadData);
-    return () => { clearInterval(interval); window.removeEventListener('focus', loadData); };
+    return () => { window.removeEventListener('focus', loadData); };
   }, []);
 
   const handleClearFilters = () => setFilters({ division: '', partyName: '', fromDate: '', toDate: '' });

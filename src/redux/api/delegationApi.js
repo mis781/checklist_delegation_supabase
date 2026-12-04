@@ -159,8 +159,10 @@ export const insertDelegationDoneAndUpdate = createAsyncThunk(
   }
 );
 
-export const fetchDelegationDataSortByDate = async () => {
+export const fetchDelegationDataSortByDate = async (options = {}) => {
   try {
+    const { page, limit, searchTerm } = options || {};
+    const isPaginated = typeof page === 'number' && typeof limit === 'number';
     const role = (localStorage.getItem('role') || "").toLowerCase();
     const username = localStorage.getItem('user-name') || "";
     const isFullAdmin = isAdminOrSuperAdmin(role, username);
@@ -168,9 +170,14 @@ export const fetchDelegationDataSortByDate = async () => {
 
     let query = supabase
       .from('delegation')
-      .select('*')
+      .select('*', isPaginated ? { count: 'exact' } : undefined)
       .or('submission_date.is.null,status.neq.done') // Fetch pending tasks (never submitted) OR tasks that are not 'done' (extended)
       .order('planned_date', { ascending: true });
+
+    if (searchTerm && searchTerm.trim()) {
+      const term = `%${searchTerm.trim()}%`;
+      query = query.or(`task_description.ilike.${term},name.ilike.${term},department.ilike.${term},given_by.ilike.${term}`);
+    }
 
     if (isFullAdmin) {
       // Unrestricted: Admin & Administrator see all data across all departments
@@ -189,28 +196,47 @@ export const fetchDelegationDataSortByDate = async () => {
       query = query.eq('name', username);
     }
 
-    const { data, error } = await query;
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      const to = from + limit - 1;
+      query = query.range(from, to);
+    }
+
+    const { data, error, count } = await query;
     if (error) throw error;
 
-    let rows = data || [];
-    return rows.map(row => ({ ...row, id: row.task_id }));
+    const rows = (data || []).map(row => ({ ...row, id: row.task_id }));
+    if (isPaginated) {
+      return { data: rows, totalCount: count || 0 };
+    }
+    return rows;
   } catch (error) {
     console.log("Error from Supabase fetchDelegationDataSortByDate", error);
-    return [];
+    return options?.page ? { data: [], totalCount: 0 } : [];
   }
 };
 
-export const fetchDelegation_DoneDataSortByDate = async () => {
+export const fetchDelegation_DoneDataSortByDate = async (options = {}) => {
   try {
+    const { page, limit } = options || {};
+    const isPaginated = typeof page === 'number' && typeof limit === 'number';
     const role = (localStorage.getItem('role') || "").toLowerCase();
     const username = localStorage.getItem('user-name') || "";
     const isFullAdmin = isAdminOrSuperAdmin(role, username);
     const allowedDepartments = getUserAllowedDepartments({ role, username });
 
-    const { data, error } = await supabase
+    let doneQuery = supabase
       .from('delegation_done')
-      .select('*')
+      .select('*', isPaginated ? { count: 'exact' } : undefined)
       .order('created_at', { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      const to = from + limit - 1;
+      doneQuery = doneQuery.range(from, to);
+    }
+
+    const { data, error, count } = await doneQuery;
 
     if (error) throw error;
 
@@ -236,13 +262,13 @@ export const fetchDelegation_DoneDataSortByDate = async () => {
       taskDetails = details || [];
     }
 
-    const detailTaskIds = new Set(taskDetails.map(t => t.task_id));
+    const taskDetailsMap = new Map(taskDetails.map(t => [t.task_id, t]));
     const filteredDone = !isFullAdmin && (role === 'user' || (role === 'hod' && allowedDepartments && allowedDepartments.length > 0))
-      ? (data || []).filter(d => detailTaskIds.has(d.task_id))
+      ? (data || []).filter(d => taskDetailsMap.has(d.task_id))
       : (data || []);
 
-    return filteredDone.map(doneItem => {
-      const detail = taskDetails.find(t => t.task_id === doneItem.task_id) || {};
+    const rows = filteredDone.map(doneItem => {
+      const detail = taskDetailsMap.get(doneItem.task_id) || {};
       return {
         ...detail,
         ...doneItem,
@@ -250,9 +276,14 @@ export const fetchDelegation_DoneDataSortByDate = async () => {
         original_task_id: doneItem.task_id
       };
     });
+
+    if (isPaginated) {
+      return { data: rows, totalCount: count || 0 };
+    }
+    return rows;
   } catch (error) {
     console.log("Error from Supabase fetchDelegation_DoneDataSortByDate", error);
-    return [];
+    return options?.page ? { data: [], totalCount: 0 } : [];
   }
 };
 

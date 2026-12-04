@@ -59,7 +59,7 @@ serve(async (req) => {
     const components: any[] = []
     const { data: tplMeta } = await supabase
       .from('whatsapp_templates')
-      .select('header_type, header_sample_url')
+      .select('id, header_type, header_sample_url, body_text')
       .eq('element_name', templateName)
       .is('deleted_at', null)
       .maybeSingle()
@@ -131,12 +131,7 @@ serve(async (req) => {
         )
         if (convError) throw convError
 
-        const { data: tpl } = await supabase
-          .from('whatsapp_templates')
-          .select('id, body_text')
-          .eq('element_name', templateName)
-          .is('deleted_at', null)
-          .maybeSingle()
+        const tpl = tplMeta
 
         const renderedBody = tpl?.body_text
           ? parameters.reduce(

@@ -1,4 +1,22 @@
 import { useState, useEffect } from "react";
+
+const tatTickListeners = new Set();
+let tatTickInterval = null;
+function subscribeTatTick(cb) {
+  tatTickListeners.add(cb);
+  if (!tatTickInterval) {
+    tatTickInterval = setInterval(() => {
+      tatTickListeners.forEach((fn) => fn());
+    }, 30000);
+  }
+  return () => {
+    tatTickListeners.delete(cb);
+    if (tatTickListeners.size === 0 && tatTickInterval) {
+      clearInterval(tatTickInterval);
+      tatTickInterval = null;
+    }
+  };
+}
 import {
   Clock,
   AlertOctagon,
@@ -47,11 +65,8 @@ export default function TatStageBadge({
   const dueAtTime = dueAt?.getTime() || null;
 
   useEffect(() => {
-    if (isDone || !dueAtTime) return; // Never run interval for completed or undated stages
-    const timer = setInterval(() => {
-      setTicker((t) => (t + 1) % 100000);
-    }, 30000); // 30s interval matches minute-level resolution
-    return () => clearInterval(timer);
+    if (isDone || !dueAtTime) return; // Never subscribe for completed or undated stages
+    return subscribeTatTick(() => setTicker((t) => (t + 1) % 100000));
   }, [isDone, dueAtTime]);
 
   // Dynamic live countdown calculation

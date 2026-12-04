@@ -217,9 +217,6 @@ html.dark {
   transition: none !important;
 }
 
-*,
-*::before,
-*::after,
 .theme-transition {
   transition-property: color, background-color, fill, stroke;
   transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);

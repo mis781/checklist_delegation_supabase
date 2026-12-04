@@ -231,7 +231,10 @@ export async function fetchCommitmentHistory({
   department = "all",
   periodType = "all",
   searchQuery = "",
+  page = null,
+  limit = null,
 } = {}) {
+  const isPaginated = typeof page === "number" && typeof limit === "number";
   const loggedUser = localStorage.getItem("user-name") || "";
   const loggedRole = localStorage.getItem("role") || "";
   const fullAccess = hasFullMisAccess(loggedRole, loggedUser);
@@ -242,6 +245,11 @@ export async function fetchCommitmentHistory({
       .from("mis_commitments")
       .select("*")
       .order("date_start", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
 
     if (startDate) query = query.gte("date_start", startDate);
     if (endDate) query = query.lte("date_end", endDate);

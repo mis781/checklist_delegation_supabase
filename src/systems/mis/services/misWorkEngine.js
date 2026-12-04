@@ -1250,6 +1250,9 @@ async function buildDocsWork() {
  * Loads all MisWorkItems across enabled systems.
  * Only fetches stage-based systems that at least one user in `users` has switched `.mis` on.
  */
+const misWorkCache = new Map(); // key -> { ts, promise, data }
+const MIS_WORK_CACHE_TTL_MS = 60_000;
+
 export async function fetchAllMisWorkItems(users = []) {
   const activePrefixes = new Set();
   users.forEach((u) => {
@@ -1266,6 +1269,17 @@ export async function fetchAllMisWorkItems(users = []) {
     });
   });
 
+  const cacheKey = Array.from(activePrefixes).sort().join("|") || "none";
+  const cached = misWorkCache.get(cacheKey);
+  if (cached) {
+    if (cached.data && Date.now() - cached.ts < MIS_WORK_CACHE_TTL_MS) {
+      return cached.data;
+    }
+    if (cached.promise) {
+      return cached.promise;
+    }
+  }
+
   const tasks = [
     buildChecklistAndAssignedWork(activePrefixes.has("checklist_approval")),
     activePrefixes.has("purchase") ? buildPurchaseWork() : Promise.resolve([]),
@@ -1277,8 +1291,17 @@ export async function fetchAllMisWorkItems(users = []) {
     activePrefixes.has("docs") ? buildDocsWork() : Promise.resolve([]),
   ];
 
-  const results = await Promise.allSettled(tasks);
-  return results.flatMap((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
+  const promise = Promise.allSettled(tasks).then((results) => {
+    const flat = results.flatMap((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
+    misWorkCache.set(cacheKey, { ts: Date.now(), data: flat, promise: null });
+    return flat;
+  }).catch((err) => {
+    misWorkCache.delete(cacheKey);
+    throw err;
+  });
+
+  misWorkCache.set(cacheKey, { ts: Date.now(), data: null, promise });
+  return promise;
 }
 
 /**

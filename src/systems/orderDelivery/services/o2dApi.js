@@ -486,15 +486,24 @@ export async function fetchLiveIMSStock(productName) {
 /**
  * Fetch all Orders with their line items
  */
-export async function fetchAllOrders() {
+export async function fetchAllOrders(options = {}) {
+  const { page, limit } = options || {};
+  const isPaginated = typeof page === "number" && typeof limit === "number";
   try {
-    const { data: orders, error: ordersErr } = await supabase
+    let query = supabase
       .from("o2d_orders")
       .select(`
         *,
         items:o2d_order_items(*)
-      `)
+      `, isPaginated ? { count: "exact" } : undefined)
       .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data: orders, error: ordersErr } = await query;
 
     if (ordersErr) throw ordersErr;
 

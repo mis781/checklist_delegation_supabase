@@ -1,80 +1,81 @@
 
 
+import { lazy, Suspense } from "react"
 import { BrowserRouter as Router, Routes, Route, Navigate, useLocation } from "react-router-dom"
 import "./index.css"
 
 // --- Page Imports ---
 import LoginPage from "./systems/checklist/pages/LoginPage"
-import AdminDashboard from "./systems/checklist/pages/admin/Dashboard"
-import PortalDashboard from "./systems/checklist/pages/admin/PortalDashboard"
-import PcDashboard from "./systems/pc/pages/PcDashboard"
-import PcStagePage from "./systems/pc/pages/PcStagePage"
-import AdminAssignTask from "./systems/checklist/pages/admin/AssignTask"
-import ChecklistTask from "./systems/checklist/pages/admin/ChecklistTask"     // New
-import EATask from "./systems/checklist/pages/admin/EATask"                   // New
-import CalendarPage from "./systems/checklist/pages/admin/CalendarPage"       // New
-import QuickTask from "./systems/checklist/pages/QuickTask"
-import Demo from "./systems/checklist/pages/user/Demo"
-import Setting from "./systems/checklist/pages/Setting"
-import GlobalSettings from "./systems/checklist/pages/GlobalSettings"
-import MisReport from "./systems/checklist/pages/MisReport"
-import InventoryPage from "./systems/inventory/pages/InventoryPage"
-import PurchasePage from "./systems/purchase/pages/PurchasePage"
-import PurchaseReturnPage from "./systems/purchaseReturn/pages/PurchaseReturnPage"
-import QuotationPublicPage from "./systems/purchase/pages/QuotationPublicPage"
-import ChatInboxPage from "./systems/whatsappDash/pages/ChatInboxPage"
-import BroadcastSchedulerPage from "./systems/whatsappDash/pages/BroadcastSchedulerPage"
-import OrderDeliveryPage from "./systems/orderDelivery/pages/OrderDeliveryPage"
-import OrderReturnPage from "./systems/orderReturn/pages/OrderReturnPage"
+const AdminDashboard = lazy(() => import("./systems/checklist/pages/admin/Dashboard"))
+const PortalDashboard = lazy(() => import("./systems/checklist/pages/admin/PortalDashboard"))
+const PcDashboard = lazy(() => import("./systems/pc/pages/PcDashboard"))
+const PcStagePage = lazy(() => import("./systems/pc/pages/PcStagePage"))
+const AdminAssignTask = lazy(() => import("./systems/checklist/pages/admin/AssignTask"))
+const ChecklistTask = lazy(() => import("./systems/checklist/pages/admin/ChecklistTask"))     // New
+const EATask = lazy(() => import("./systems/checklist/pages/admin/EATask"))                   // New
+const CalendarPage = lazy(() => import("./systems/checklist/pages/admin/CalendarPage"))       // New
+const QuickTask = lazy(() => import("./systems/checklist/pages/QuickTask"))
+const Demo = lazy(() => import("./systems/checklist/pages/user/Demo"))
+const Setting = lazy(() => import("./systems/checklist/pages/Setting"))
+const GlobalSettings = lazy(() => import("./systems/checklist/pages/GlobalSettings"))
+const MisReport = lazy(() => import("./systems/checklist/pages/MisReport"))
+const InventoryPage = lazy(() => import("./systems/inventory/pages/InventoryPage"))
+const PurchasePage = lazy(() => import("./systems/purchase/pages/PurchasePage"))
+const PurchaseReturnPage = lazy(() => import("./systems/purchaseReturn/pages/PurchaseReturnPage"))
+const QuotationPublicPage = lazy(() => import("./systems/purchase/pages/QuotationPublicPage"))
+const ChatInboxPage = lazy(() => import("./systems/whatsappDash/pages/ChatInboxPage"))
+const BroadcastSchedulerPage = lazy(() => import("./systems/whatsappDash/pages/BroadcastSchedulerPage"))
+const OrderDeliveryPage = lazy(() => import("./systems/orderDelivery/pages/OrderDeliveryPage"))
+const OrderReturnPage = lazy(() => import("./systems/orderReturn/pages/OrderReturnPage"))
 
 // --- Query System Imports ---
-import QueryFormPage from "./systems/query/pages/QueryFormPage"
-import QueryTrackerPage from "./systems/query/pages/QueryTrackerPage"
+const QueryFormPage = lazy(() => import("./systems/query/pages/QueryFormPage"))
+const QueryTrackerPage = lazy(() => import("./systems/query/pages/QueryTrackerPage"))
 
 // --- MIS (Management Information System) Imports ---
-import MisDashboardPage from "./systems/mis/pages/MisDashboardPage"
-import MisHistoryCommitmentPage from "./systems/mis/pages/MisHistoryCommitmentPage"
-import MisKpiKraPage from "./systems/mis/pages/MisKpiKraPage"
+const MisDashboardPage = lazy(() => import("./systems/mis/pages/MisDashboardPage"))
+const MisHistoryCommitmentPage = lazy(() => import("./systems/mis/pages/MisHistoryCommitmentPage"))
+const MisKpiKraPage = lazy(() => import("./systems/mis/pages/MisKpiKraPage"))
 
 // --- Leads System Imports ---
-import LeadsDashboard from "./systems/leads/pages/Dashboard"
-import NewLeadPage from "./systems/leads/pages/NewLead"
-import ContactsPage from "./systems/leads/pages/Contacts"
-import FollowupTrackerPage from "./systems/leads/pages/FollowupTracker"
-import LeadsNewFollowUpPage from "./systems/leads/pages/NewFollowUp"
-import LeadsQuotationPage from "./systems/leads/pages/Quotation"
-import RequestQuotationPage from "./systems/leads/pages/RequestQuotation"
-import QuotationApprovalPage from "./systems/leads/pages/QuotationApproval"
-import QuotationTrackerPage from "./systems/leads/pages/QuotationTracker"
-import LeadsCalendarPage from "./systems/leads/pages/LeadsCalendar"
+const LeadsDashboard = lazy(() => import("./systems/leads/pages/Dashboard"))
+const NewLeadPage = lazy(() => import("./systems/leads/pages/NewLead"))
+const ContactsPage = lazy(() => import("./systems/leads/pages/Contacts"))
+const FollowupTrackerPage = lazy(() => import("./systems/leads/pages/FollowupTracker"))
+const LeadsNewFollowUpPage = lazy(() => import("./systems/leads/pages/NewFollowUp"))
+const LeadsQuotationPage = lazy(() => import("./systems/leads/pages/Quotation"))
+const RequestQuotationPage = lazy(() => import("./systems/leads/pages/RequestQuotation"))
+const QuotationApprovalPage = lazy(() => import("./systems/leads/pages/QuotationApproval"))
+const QuotationTrackerPage = lazy(() => import("./systems/leads/pages/QuotationTracker"))
+const LeadsCalendarPage = lazy(() => import("./systems/leads/pages/LeadsCalendar"))
 import { LeadsAuthProvider } from "./systems/leads/context/AuthContext"
 import AdminLayout from "./systems/checklist/components/layout/AdminLayout"
 
 // --- Docs & Subscriptions Imports ---
-import DocsDashboard from "./systems/docs/pages/Dashboard"
-import DocsResourceManager from "./systems/docs/pages/ResourceManager"
-import AllDocuments from "./systems/docs/pages/document/AllDocuments"
-import DocumentRenewal from "./systems/docs/pages/document/DocumentRenewal"
-import SharedDocuments from "./systems/docs/pages/document/SharedDocuments"
-import AllSubscriptions from "./systems/docs/pages/subscription/AllSubscriptions"
-import SubscriptionApproval from "./systems/docs/pages/subscription/SubscriptionApproval"
-import SubscriptionPayment from "./systems/docs/pages/subscription/SubscriptionPayment"
-import SubscriptionRenewal from "./systems/docs/pages/subscription/SubscriptionRenewal"
-import AllLoans from "./systems/docs/pages/loan/AllLoans"
-import LoanForeclosure from "./systems/docs/pages/loan/LoanForeclosure"
-import LoanNOC from "./systems/docs/pages/loan/LoanNOC"
+const DocsDashboard = lazy(() => import("./systems/docs/pages/Dashboard"))
+const DocsResourceManager = lazy(() => import("./systems/docs/pages/ResourceManager"))
+const AllDocuments = lazy(() => import("./systems/docs/pages/document/AllDocuments"))
+const DocumentRenewal = lazy(() => import("./systems/docs/pages/document/DocumentRenewal"))
+const SharedDocuments = lazy(() => import("./systems/docs/pages/document/SharedDocuments"))
+const AllSubscriptions = lazy(() => import("./systems/docs/pages/subscription/AllSubscriptions"))
+const SubscriptionApproval = lazy(() => import("./systems/docs/pages/subscription/SubscriptionApproval"))
+const SubscriptionPayment = lazy(() => import("./systems/docs/pages/subscription/SubscriptionPayment"))
+const SubscriptionRenewal = lazy(() => import("./systems/docs/pages/subscription/SubscriptionRenewal"))
+const AllLoans = lazy(() => import("./systems/docs/pages/loan/AllLoans"))
+const LoanForeclosure = lazy(() => import("./systems/docs/pages/loan/LoanForeclosure"))
+const LoanNOC = lazy(() => import("./systems/docs/pages/loan/LoanNOC"))
 
 // --- Data & Delegation Imports ---
-import DataPage from "./systems/checklist/pages/admin/DataPage"
-import AdminDataPage from "./systems/checklist/pages/admin/admin-data-page"
-import AccountDataPage from "./systems/checklist/pages/delegation"
-import AdminDelegationTask from "./systems/checklist/pages/delegation-data"
-import AllTasks from "./systems/checklist/pages/admin/AllTasks"
-import HolidayListPage from "./systems/checklist/pages/admin/HolidayListPage"         // New
-import WorkingDayCalendarPage from "./systems/checklist/pages/admin/WorkingDayCalendarPage" // New
-import AdminApprovalPage from "./systems/checklist/pages/admin/AdminApprovalPage" // New
-import NotificationsPage from "./systems/checklist/pages/admin/Notifications"
-import TrainingVideo from "./systems/checklist/pages/admin/TrainingVideo"
+const DataPage = lazy(() => import("./systems/checklist/pages/admin/DataPage"))
+const AdminDataPage = lazy(() => import("./systems/checklist/pages/admin/admin-data-page"))
+const AccountDataPage = lazy(() => import("./systems/checklist/pages/delegation"))
+const AdminDelegationTask = lazy(() => import("./systems/checklist/pages/delegation-data"))
+const AllTasks = lazy(() => import("./systems/checklist/pages/admin/AllTasks"))
+const HolidayListPage = lazy(() => import("./systems/checklist/pages/admin/HolidayListPage"))         // New
+const WorkingDayCalendarPage = lazy(() => import("./systems/checklist/pages/admin/WorkingDayCalendarPage")) // New
+const AdminApprovalPage = lazy(() => import("./systems/checklist/pages/admin/AdminApprovalPage")) // New
+const NotificationsPage = lazy(() => import("./systems/checklist/pages/admin/Notifications"))
+const TrainingVideo = lazy(() => import("./systems/checklist/pages/admin/TrainingVideo"))
 
 // --- Components ---
 import RealtimeLogoutListener from "./systems/checklist/components/RealtimeLogoutListener"
@@ -121,6 +122,7 @@ function App() {
                 {/* Realtime listener handles logout logic across tabs */}
                 <RealtimeLogoutListener />
 
+                <Suspense fallback={<div className="flex items-center justify-center min-h-screen"><div className="animate-spin rounded-full h-8 w-8 border-b-2 border-blue-600" /></div>}>
                 <Routes>
                     {/* --- Public Routes --- */}
                     <Route path="/" element={<Navigate to="/login" replace />} />
@@ -428,74 +430,19 @@ function App() {
                         path="/dashboard/query"
                         element={<Navigate to="/dashboard/query/new" replace />}
                     />
-                    <Route
-                        path="/dashboard/query/new"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <QueryFormPage />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/query/tracker"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <QueryTrackerPage />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
+                    <Route element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
+                        <Route path="/dashboard/query/new" element={<QueryFormPage />} />
+                        <Route path="/dashboard/query/tracker" element={<QueryTrackerPage />} />
+                        <Route path="/dashboard/mis/dashboard" element={<MisDashboardPage />} />
+                        <Route path="/dashboard/mis/history_commitment" element={<MisHistoryCommitmentPage />} />
+                        <Route path="/dashboard/mis/kpi_kra" element={<MisKpiKraPage />} />
+                    </Route>
 
-                    {/* --- MIS (Management Information System) --- */}
-                    <Route
-                        path="/dashboard/mis"
-                        element={<Navigate to="/dashboard/mis/dashboard" replace />}
-                    />
-                    <Route
-                        path="/mis"
-                        element={<Navigate to="/dashboard/mis/dashboard" replace />}
-                    />
-                    <Route
-                        path="/dashboard/mis/dashboard"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <MisDashboardPage />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/mis/dashboard"
-                        element={<Navigate to="/dashboard/mis/dashboard" replace />}
-                    />
-                    <Route
-                        path="/dashboard/mis/history_commitment"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <MisHistoryCommitmentPage />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/mis/history_commitment"
-                        element={<Navigate to="/dashboard/mis/history_commitment" replace />}
-                    />
-                    <Route
-                        path="/dashboard/mis/kpi_kra"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <MisKpiKraPage />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
+                    {/* --- MIS (Management Information System) Redirects --- */}
+                    <Route path="/dashboard/mis" element={<Navigate to="/dashboard/mis/dashboard" replace />} />
+                    <Route path="/mis" element={<Navigate to="/dashboard/mis/dashboard" replace />} />
+                    <Route path="/mis/dashboard" element={<Navigate to="/dashboard/mis/dashboard" replace />} />
+                    <Route path="/mis/history_commitment" element={<Navigate to="/dashboard/mis/history_commitment" replace />} />
                     <Route
                         path="/mis/kpi_kra"
                         element={<Navigate to="/dashboard/mis/kpi_kra" replace />}
@@ -670,126 +617,20 @@ function App() {
                         path="/dashboard/docs"
                         element={<Navigate to="/dashboard/docs/dashboard" replace />}
                     />
-                    <Route
-                        path="/dashboard/docs/dashboard"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <DocsDashboard />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/resources"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <DocsResourceManager />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/all"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <AllDocuments />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/renewal"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <DocumentRenewal />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/shared"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <SharedDocuments />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/subscription/all"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <AllSubscriptions />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/subscription/approval"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <SubscriptionApproval />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/subscription/payment"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <SubscriptionPayment />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/subscription/renewal"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <SubscriptionRenewal />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/loan/all"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <AllLoans />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/loan/foreclosure"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <LoanForeclosure />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
-                    <Route
-                        path="/dashboard/docs/loan/noc"
-                        element={
-                            <ProtectedRoute>
-                                <AdminLayout>
-                                    <LoanNOC />
-                                </AdminLayout>
-                            </ProtectedRoute>
-                        }
-                    />
+                    <Route element={<ProtectedRoute><AdminLayout /></ProtectedRoute>}>
+                        <Route path="/dashboard/docs/dashboard" element={<DocsDashboard />} />
+                        <Route path="/dashboard/docs/resources" element={<DocsResourceManager />} />
+                        <Route path="/dashboard/docs/all" element={<AllDocuments />} />
+                        <Route path="/dashboard/docs/renewal" element={<DocumentRenewal />} />
+                        <Route path="/dashboard/docs/shared" element={<SharedDocuments />} />
+                        <Route path="/dashboard/docs/subscription/all" element={<AllSubscriptions />} />
+                        <Route path="/dashboard/docs/subscription/approval" element={<SubscriptionApproval />} />
+                        <Route path="/dashboard/docs/subscription/payment" element={<SubscriptionPayment />} />
+                        <Route path="/dashboard/docs/subscription/renewal" element={<SubscriptionRenewal />} />
+                        <Route path="/dashboard/docs/loan/all" element={<AllLoans />} />
+                        <Route path="/dashboard/docs/loan/foreclosure" element={<LoanForeclosure />} />
+                        <Route path="/dashboard/docs/loan/noc" element={<LoanNOC />} />
+                    </Route>
 
                     {/* --- Backward Compatibility Redirects (From Snippet 1) --- */}
                     {/* These catch old URLs and forward them to the new structure */}
@@ -802,6 +643,7 @@ function App() {
                     <Route path="/user/*" element={<Navigate to="/dashboard/portal" replace />} />
 
                 </Routes>
+                </Suspense>
             </Router>
             </MagicToastProvider>
         </ThemeProvider>

@@ -68,15 +68,27 @@ export function setLocalCache(returns, movements) {
 // DATA FETCHING (SUPABASE WITH CACHE)
 // ----------------------------------------------------------------------
 
-export async function fetchOrderReturns() {
+export async function fetchOrderReturns(options = {}) {
+  const { page, limit } = options || {};
+  const isPaginated = typeof page === "number" && typeof limit === "number";
   const cached = getLocalCache();
   let realReturns = cached && Array.isArray(cached.returns) ? cached.returns : [];
   let realMoves = cached && Array.isArray(cached.movements) ? cached.movements : [];
 
   try {
+    let retQuery = supabase
+      .from("order_returns")
+      .select("*", isPaginated ? { count: "exact" } : undefined)
+      .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      retQuery = retQuery.range(from, from + limit - 1);
+    }
+
     // 1. Check if there are real user-created returns in Supabase
     const [retRes, itemsRes, receiptsRes, movesRes] = await Promise.all([
-      supabase.from("order_returns").select("*").order("created_at", { ascending: false }),
+      retQuery,
       supabase.from("order_return_items").select("*"),
       supabase.from("order_return_receipts").select("*"),
       supabase.from("order_return_stock_movements").select("*").order("created_at", { ascending: false })

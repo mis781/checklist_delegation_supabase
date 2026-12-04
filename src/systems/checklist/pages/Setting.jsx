@@ -136,6 +136,9 @@ const Setting = () => {
     console.log("Setting Component - error:", error);
   }, [userData, loading, error]);
 
+  const userDataRef = useRef(userData);
+  userDataRef.current = userData;
+
   const fetchDeviceLogsAndUpdateStatus = useCallback(async () => {
     // Set to true to enable background sync when the hardware API is online
     const ENABLE_DEVICE_SYNC = false;
@@ -212,8 +215,8 @@ const Setting = () => {
 
       const updatePromises = Object.entries(employeeStatus).map(
         async ([employeeCode, statusInfo]) => {
-          if (!userData || !Array.isArray(userData)) return;
-          const user = userData.find((u) => u.employee_id === employeeCode);
+          if (!userDataRef.current || !Array.isArray(userDataRef.current)) return;
+          const user = userDataRef.current.find((u) => u.employee_id === employeeCode);
           if (
             user &&
             user.status !== statusInfo.status &&
@@ -241,7 +244,7 @@ const Setting = () => {
     } finally {
       setIsRefreshing(false);
     }
-  }, [dispatch, userData]);
+  }, [dispatch]);
 
   // Add real-time subscription
   useEffect(() => {

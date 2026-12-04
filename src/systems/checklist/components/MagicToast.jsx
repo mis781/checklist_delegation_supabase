@@ -1,9 +1,8 @@
 import { useEffect, useState, useCallback } from "react";
 import { CheckCircle2, AlertCircle, Info, X, Sparkles } from "lucide-react";
 
-const MagicToast = ({ message, type, onClose, duration }) => {
+const MagicToast = ({ message, type, onClose, duration = 5000 }) => {
   const [isExiting, setIsExiting] = useState(false);
-  const [progress, setProgress] = useState(100);
 
   const handleClose = useCallback(() => {
     setIsExiting(true);
@@ -11,17 +10,8 @@ const MagicToast = ({ message, type, onClose, duration }) => {
   }, [onClose]);
 
   useEffect(() => {
-    const startTime = Date.now();
-    const interval = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const remaining = Math.max(0, 100 - (elapsed / duration) * 100);
-      setProgress(remaining);
-      if (remaining === 0) {
-        handleClose();
-      }
-    }, 10);
-
-    return () => clearInterval(interval);
+    const timer = setTimeout(handleClose, duration);
+    return () => clearTimeout(timer);
   }, [duration, handleClose]);
 
   const getConfig = () => {
@@ -114,12 +104,15 @@ const MagicToast = ({ message, type, onClose, duration }) => {
       </div>
 
       {/* Progress Bar */}
-      <div className="h-1 w-full bg-black/5 dark:bg-white/10">
+      <div className="h-1 w-full bg-black/5 dark:bg-white/10 overflow-hidden">
         <div
-          className={`h-full ${config.accent} transition-all duration-100 linear`}
-          style={{ width: `${progress}%` }}
+          className={`h-full ${config.accent} origin-left`}
+          style={{
+            animation: `toast-progress-shrink ${duration}ms linear forwards`,
+          }}
         />
       </div>
+      <style>{`@keyframes toast-progress-shrink { from { transform: scaleX(1); } to { transform: scaleX(0); } }`}</style>
     </div>
   );
 };

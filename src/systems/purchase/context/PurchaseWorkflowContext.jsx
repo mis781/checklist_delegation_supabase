@@ -2413,7 +2413,7 @@ export function PurchaseWorkflowProvider({ children }) {
     return orderCancellations.filter(isPoChildAllowed);
   }, [orderCancellations, userAllowedDivisions, isPoChildAllowed]);
 
-  const value = {
+  const value = useMemo(() => ({
     indents: visibleIndents,
     rawIndents: indents,
     setIndents,
@@ -2474,7 +2474,21 @@ export function PurchaseWorkflowProvider({ children }) {
     stageCancelRecords,
     getIndentNumber,
     getLiftNumber,
-  };
+  }), [
+    visibleIndents, indents, visibleDelegations, visibleApprovals, visibleQuotations,
+    visibleApprovedVendors, visiblePurchaseOrders, purchaseOrders, visibleVendorPayments,
+    visibleVendorLiftings, visibleTransporterFollowups, visibleMaterialReceipts,
+    visibleTallyBillings, visibleOrderCancellations, userAllowedDivisions, completedReturns,
+    tatRules, tatMetrics, tatModalIndentId, openTatModal, closeTatModal,
+    getTatTimelineForIndent, getTatStatusForIndent, loading, isRefreshing,
+    isBackgroundStreaming, hasMore, loadNextBatch, error, loadData,
+    refreshIndents, refreshPurchaseOrders, refreshVendorPayments, refreshVendorLiftings,
+    refreshTransporterFollowups, refreshMaterialReceipts, refreshTallyBillings,
+    refreshOrderCancellations, createIndent, delegateIndent, removeDelegation,
+    approveIndent, submitQuotations, selectApprovedVendor, createPurchaseOrder,
+    revisePurchaseOrder, disbursePayment, recordMaterialLifting, updateTransporterStatus,
+    issueGRN, bookTallyInvoice, cancelOrder, stageCancelRecords, getIndentNumber, getLiftNumber,
+  ]);
 
   return (
     <PurchaseWorkflowContext.Provider value={value}>

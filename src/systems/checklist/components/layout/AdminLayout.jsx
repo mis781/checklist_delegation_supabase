@@ -2,7 +2,7 @@
 import aceLogo from "../../../../assets/nutech.jpeg";
 
 import { useState, useEffect, useMemo } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useDispatch, useSelector } from "react-redux";
 import { useTheme } from "../../../../context/ThemeContext";
 import { fetchNotifications } from "../../../../redux/slice/notificationSlice";
@@ -1707,7 +1707,7 @@ export default function AdminLayout({
   if (!showLayout) {
     return (
       <ReadOnlyGuard active={isReadOnlyPage} showBanner={showGuardBanner}>
-        {children}
+        {children || <Outlet />}
       </ReadOnlyGuard>
     );
   }
@@ -1774,7 +1774,7 @@ export default function AdminLayout({
                         toggleSidebarCollapse(false);
                         route.setIsOpen(true);
                       }}
-                      title={`${route.label}${route.badge ? ` (${route.badge} pending)` : ""}`}
+                      title={`${route.label}${route.badge ? ` (${route.badge > 99 ? "99+" : route.badge} pending)` : ""}`}
                       className={`relative flex items-center justify-center w-full rounded-xl p-2.5 transition-all duration-200 cursor-pointer ${
                         route.active
                           ? "bg-blue-600 text-white shadow-md shadow-blue-500/30 font-semibold"
@@ -1793,7 +1793,7 @@ export default function AdminLayout({
                   ) : (
                     <Link
                       to={route.href}
-                      title={`${route.label}${route.badge ? ` (${route.badge} pending)` : ""}`}
+                      title={`${route.label}${route.badge ? ` (${route.badge > 99 ? "99+" : route.badge} pending)` : ""}`}
                       className={`relative flex items-center justify-center w-full rounded-xl p-2.5 transition-all duration-200 ${
                         route.active
                           ? "bg-blue-600 text-white shadow-md shadow-blue-500/30 font-semibold"
@@ -1828,7 +1828,7 @@ export default function AdminLayout({
                           <span>{route.label}</span>
                           {route.badge && (
                             <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                              {route.badge}
+                              {route.badge > 99 ? "99+" : route.badge}
                             </span>
                           )}
                         </div>
@@ -1918,7 +1918,7 @@ export default function AdminLayout({
                                 </span>
                                 {sub.badge && (
                                   <span className="bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                                    {sub.badge}
+                                    {sub.badge > 99 ? "99+" : sub.badge}
                                   </span>
                                 )}
                               </Link>
@@ -1944,7 +1944,7 @@ export default function AdminLayout({
                       <span>{route.label}</span>
                       {route.badge && (
                         <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                          {route.badge}
+                          {route.badge > 99 ? "99+" : route.badge}
                         </span>
                       )}
                     </div>
@@ -2116,7 +2116,7 @@ export default function AdminLayout({
                             </div>
                             {route.badge && (
                               <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center mr-2">
-                                {route.badge}
+                                {route.badge > 99 ? "99+" : route.badge}
                               </span>
                             )}
                           </div>
@@ -2209,7 +2209,7 @@ export default function AdminLayout({
                                     </span>
                                     {sub.badge && (
                                       <span className="bg-red-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
-                                        {sub.badge}
+                                        {sub.badge > 99 ? "99+" : sub.badge}
                                       </span>
                                     )}
                                   </Link>
@@ -2236,7 +2236,7 @@ export default function AdminLayout({
                           <span>{route.label}</span>
                           {route.badge && (
                             <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
-                              {route.badge}
+                              {route.badge > 99 ? "99+" : route.badge}
                             </span>
                           )}
                         </div>
@@ -2371,7 +2371,7 @@ export default function AdminLayout({
           }`}
         >
           <ReadOnlyGuard active={isReadOnlyPage} showBanner={showGuardBanner}>
-            {children}
+            {children || <Outlet />}
           </ReadOnlyGuard>
         </main>
 

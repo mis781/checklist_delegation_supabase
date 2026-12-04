@@ -255,39 +255,45 @@ export function OrderReturnProvider({ children }) {
     [activeRole]
   );
 
+  const value = React.useMemo(() => ({
+    returns,
+    visibleReturns,
+    movements,
+    loading,
+    error,
+    currentUser,
+    activeRole,
+    setActiveRole,
+    searchQuery,
+    setSearchQuery,
+    activeFilter,
+    setActiveFilter,
+    stageBadges,
+    canStage,
+    refreshReturns: loadReturns,
+    submitNewReturn,
+    saveDraft,
+    approveReturn,
+    saveDebitNote,
+    saveTransport,
+    saveReceipt,
+    postStock,
+    closeReceiptStage,
+    saveCreditNote,
+    holdReturn,
+    resumeReturn,
+    cancelReturn,
+    resetDemoData
+  }), [
+    returns, visibleReturns, movements, loading, error, currentUser,
+    activeRole, searchQuery, activeFilter, stageBadges, canStage,
+    loadReturns, submitNewReturn, saveDraft, approveReturn, saveDebitNote,
+    saveTransport, saveReceipt, postStock, closeReceiptStage, saveCreditNote,
+    holdReturn, resumeReturn, cancelReturn, resetDemoData
+  ]);
+
   return (
-    <OrderReturnContext.Provider
-      value={{
-        returns,
-        visibleReturns,
-        movements,
-        loading,
-        error,
-        currentUser,
-        activeRole,
-        setActiveRole,
-        searchQuery,
-        setSearchQuery,
-        activeFilter,
-        setActiveFilter,
-        stageBadges,
-        canStage,
-        refreshReturns: loadReturns,
-        submitNewReturn,
-        saveDraft,
-        approveReturn,
-        saveDebitNote,
-        saveTransport,
-        saveReceipt,
-        postStock,
-        closeReceiptStage,
-        saveCreditNote,
-        holdReturn,
-        resumeReturn,
-        cancelReturn,
-        resetDemoData
-      }}
-    >
+    <OrderReturnContext.Provider value={value}>
       {children}
     </OrderReturnContext.Provider>
   );

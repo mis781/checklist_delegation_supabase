@@ -332,16 +332,26 @@ const transformForeclosureFromDb = (r) => {
 // DOCUMENTS API (SUPABASE BACKED)
 // ============================================================================
 export const documentsApi = {
-  list: async () => {
-    const { data, error } = await supabase
+  list: async (options = {}) => {
+    const { page, limit } = options || {};
+    const isPaginated = typeof page === "number" && typeof limit === "number";
+    let query = supabase
       .from("docs_documents")
-      .select("*")
+      .select("*", isPaginated ? { count: "exact" } : undefined)
       .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data, error, count } = await query;
     if (error) {
       console.error("Error listing documents from Supabase:", error);
       throw error;
     }
-    return (data || []).map(transformDocFromDb);
+    const rows = (data || []).map(transformDocFromDb);
+    return isPaginated ? { data: rows, totalCount: count || 0 } : rows;
   },
 
   getById: async (id) => {
@@ -537,16 +547,26 @@ export const documentsApi = {
 // SUBSCRIPTIONS API (SUPABASE BACKED)
 // ============================================================================
 export const subscriptionsApi = {
-  list: async () => {
-    const { data, error } = await supabase
+  list: async (options = {}) => {
+    const { page, limit } = options || {};
+    const isPaginated = typeof page === "number" && typeof limit === "number";
+    let query = supabase
       .from("docs_subscriptions")
-      .select("*")
+      .select("*", isPaginated ? { count: "exact" } : undefined)
       .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data, error, count } = await query;
     if (error) {
       console.error("Error listing subscriptions from Supabase:", error);
       throw error;
     }
-    return (data || []).map(transformSubFromDb);
+    const rows = (data || []).map(transformSubFromDb);
+    return isPaginated ? { data: rows, totalCount: count || 0 } : rows;
   },
 
   getById: async (id) => {
@@ -744,16 +764,26 @@ export const subscriptionsApi = {
 // LOANS API (SUPABASE BACKED)
 // ============================================================================
 export const loansApi = {
-  list: async () => {
-    const { data, error } = await supabase
+  list: async (options = {}) => {
+    const { page, limit } = options || {};
+    const isPaginated = typeof page === "number" && typeof limit === "number";
+    let query = supabase
       .from("docs_loans")
-      .select("*")
+      .select("*", isPaginated ? { count: "exact" } : undefined)
       .order("created_at", { ascending: false });
+
+    if (isPaginated) {
+      const from = (page - 1) * limit;
+      query = query.range(from, from + limit - 1);
+    }
+
+    const { data, error, count } = await query;
     if (error) {
       console.error("Error listing loans from Supabase:", error);
       throw error;
     }
-    return (data || []).map(transformLoanFromDb);
+    const rows = (data || []).map(transformLoanFromDb);
+    return isPaginated ? { data: rows, totalCount: count || 0 } : rows;
   },
 
   getById: async (id) => {

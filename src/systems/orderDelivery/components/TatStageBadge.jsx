@@ -1,4 +1,22 @@
 import { useState, useEffect } from "react";
+
+const tatTickListeners = new Set();
+let tatTickInterval = null;
+function subscribeTatTick(cb) {
+  tatTickListeners.add(cb);
+  if (!tatTickInterval) {
+    tatTickInterval = setInterval(() => {
+      tatTickListeners.forEach((fn) => fn());
+    }, 30000);
+  }
+  return () => {
+    tatTickListeners.delete(cb);
+    if (tatTickListeners.size === 0 && tatTickInterval) {
+      clearInterval(tatTickInterval);
+      tatTickInterval = null;
+    }
+  };
+}
 import { Clock, AlertOctagon, CheckCircle2, MinusCircle } from "lucide-react";
 import {
   TAT_STATUS,
@@ -43,10 +61,7 @@ export default function TatStageBadge({
 
   useEffect(() => {
     if (isDone || !dueAtTime) return;
-    const timer = setInterval(() => {
-      setTicker((t) => (t + 1) % 100000);
-    }, 30000);
-    return () => clearInterval(timer);
+    return subscribeTatTick(() => setTicker((t) => (t + 1) % 100000));
   }, [isDone, dueAtTime]);
 
   let liveStatus = tatStatus?.status || status || (isDone ? TAT_STATUS.ON_TRACK : TAT_STATUS.ON_TRACK);
@@ -141,7 +156,7 @@ export default function TatStageBadge({
     return (
       <span
         onClick={onClick}
-        className={`inline-flex items-center gap-1 font-bold rounded-full border bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border-red-200 dark:border-red-900/50 shadow-xs animate-pulse ${badgeSizeClass} ${className}`}
+        className={`inline-flex items-center gap-1 font-bold rounded-full border bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-400 border-red-200 dark:border-red-900/50 shadow-xs ${badgeSizeClass} ${className}`}
         title={`Delayed past target SLA: ${dueAt ? dueAt.toLocaleString() : ""}`}
       >
         <AlertOctagon size={iconSize} className="text-red-600 dark:text-red-400" />

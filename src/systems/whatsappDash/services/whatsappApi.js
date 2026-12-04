@@ -26,11 +26,20 @@ async function throwFunctionError(error) {
 // Reads
 // ---------------------------------------------------------------------------
 
-export async function fetchInboxConversations() {
-  const { data, error } = await supabase
+export async function fetchInboxConversations(options = {}) {
+  const { page, limit } = options || {};
+  const isPaginated = typeof page === "number" && typeof limit === "number";
+  let query = supabase
     .from("vw_whatsapp_chat_inbox")
-    .select("*")
+    .select("*", isPaginated ? { count: "exact" } : undefined)
     .order("last_message_at", { ascending: false, nullsFirst: false });
+
+  if (isPaginated) {
+    const from = (page - 1) * limit;
+    query = query.range(from, from + limit - 1);
+  }
+
+  const { data, error } = await query;
 
   if (error) throw error;
   return data || [];
