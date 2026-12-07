@@ -1814,29 +1814,29 @@ export default function AdminLayout({
                   <div className="flex flex-col">
                     <button
                       onClick={() => route.setIsOpen(!route.isOpen)}
-                      className={`flex items-center justify-between w-full rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 cursor-pointer ${
+                      className={`flex items-center justify-between w-full text-left rounded-xl px-3 py-2 text-sm font-medium transition-all duration-200 cursor-pointer ${
                         route.active
                           ? "bg-blue-600 text-white shadow-md shadow-blue-500/25 font-semibold"
                           : "text-slate-200 hover:text-white hover:bg-white/10"
                       }`}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className="flex items-center gap-3 min-w-0 flex-1">
                         <route.icon
-                          className={`h-4 w-4 ${route.active ? "text-white" : "text-blue-300"}`}
+                          className={`h-4 w-4 shrink-0 ${route.active ? "text-white" : "text-blue-300"}`}
                         />
-                        <div className="flex items-center justify-between w-full">
+                        <div className="flex items-center justify-between gap-2 w-full min-w-0">
                           <span>{route.label}</span>
                           {route.badge && (
-                            <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center">
+                            <span className="bg-red-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded-full min-w-[18px] text-center shrink-0">
                               {route.badge > 99 ? "99+" : route.badge}
                             </span>
                           )}
                         </div>
                       </div>
                       {route.isOpen ? (
-                        <ChevronDown className="h-4 w-4" />
+                        <ChevronDown className="h-4 w-4 shrink-0 ml-1" />
                       ) : (
-                        <ChevronRight className="h-4 w-4" />
+                        <ChevronRight className="h-4 w-4 shrink-0 ml-1" />
                       )}
                     </button>
                     {route.isOpen && (

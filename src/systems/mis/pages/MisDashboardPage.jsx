@@ -1041,14 +1041,14 @@ export default function MisDashboardPage() {
                             <img
                               src={r.profile_image}
                               alt={r.user_name}
-                              className="w-7 h-7 rounded-full object-cover border border-slate-200 dark:border-slate-700"
+                              className="w-7 h-7 shrink-0 rounded-full object-cover border border-slate-200 dark:border-slate-700"
                             />
                           ) : (
-                            <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center uppercase">
+                            <div className="w-7 h-7 shrink-0 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center uppercase">
                               {r.user_name.charAt(0)}
                             </div>
                           )}
-                          <div>
+                          <div className="min-w-0">
                             <div className="font-bold text-slate-900 dark:text-white capitalize group-hover:text-blue-600 dark:group-hover:text-blue-400 group-hover:underline">
                               {r.user_name}
                             </div>
