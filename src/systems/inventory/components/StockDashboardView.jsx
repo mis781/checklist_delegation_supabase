@@ -1454,6 +1454,13 @@ export default function StockDashboardView({ activeUser }) {
     return allActiveMaterials.filter((m) => m.materialType === "FG");
   }, [allActiveMaterials]);
 
+  // Dynamically fetch the latest inventory/SKU list whenever the Transaction / Batch Details modal opens
+  useEffect(() => {
+    if (isTxnModalOpen) {
+      dispatch(fetchInventoryData());
+    }
+  }, [isTxnModalOpen, dispatch]);
+
   // Extract unique firm / division list (from divisions table, finished goods, categories, and materials)
   const firms = useMemo(() => {
     const divNames = (divisions || [])
