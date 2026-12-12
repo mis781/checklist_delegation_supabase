@@ -698,6 +698,38 @@ export const getAllReceivedOrdersRaw = () => getFromStorage(STORAGE_KEYS.RECEIVE
 
 export const saveReceivedOrders = (data) => saveToStorage(STORAGE_KEYS.RECEIVED_ORDERS, data);
 
+export const deleteReceivedOrder = (order) => {
+  const targetId = typeof order === 'object' ? order.id : order;
+  const targetOrderId = typeof order === 'object' ? order.orderId : order;
+  const data = getAllReceivedOrdersRaw();
+  const filtered = data.filter(
+    (o) =>
+      !(targetId && o.id === targetId) &&
+      !(targetOrderId && o.orderId === targetOrderId)
+  );
+  saveReceivedOrders(filtered);
+
+  o2dApi.deleteReceivedOrder(order).catch((err) => {
+    console.error('Supabase deleteReceivedOrder sync error:', err);
+  });
+};
+
+export const updateReceivedOrderItemsAndTotal = (updatedOrder) => {
+  const data = getAllReceivedOrdersRaw();
+  const index = data.findIndex(
+    (o) =>
+      (updatedOrder.orderId && o.orderId === updatedOrder.orderId) ||
+      (updatedOrder.id && o.id === updatedOrder.id)
+  );
+  if (index !== -1) {
+    data[index] = updatedOrder;
+    saveReceivedOrders(data);
+  }
+  o2dApi.updateReceivedOrderItemsAndTotal(updatedOrder).catch((err) => {
+    console.error('Supabase updateReceivedOrderItemsAndTotal sync error:', err);
+  });
+};
+
 export const saveReceivedOrder = (item) => {
   const data = getAllReceivedOrdersRaw();
 

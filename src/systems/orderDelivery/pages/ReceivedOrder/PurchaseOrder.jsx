@@ -28,6 +28,8 @@ import {
   getUOMs,
   getReceivedOrders,
   saveReceivedOrder,
+  deleteReceivedOrder,
+  updateReceivedOrderItemsAndTotal,
   getPersons,
   getIMSStock,
   getConfirmDeliveryHistory,
@@ -67,6 +69,9 @@ export default function PurchaseOrder() {
   const [showFormModal, setShowFormModal] = useState(false);
   const [loading, setLoading] = useState(false);
   const [showPreviewModal, setShowPreviewModal] = useState(false);
+  const [cancelModalOrder, setCancelModalOrder] = useState(null);
+  const [cancelMode, setCancelMode] = useState("partial");
+  const [cancelEditItems, setCancelEditItems] = useState([]);
   const [lastSavedOrder, setLastSavedOrder] = useState(null);
   const [paymentTermMode, setPaymentTermMode] = useState("preset");
   const [tatRules, setTatRules] = useState([]);
@@ -891,6 +896,26 @@ export default function PurchaseOrder() {
                 title="Download Official PI PDF"
               >
                 <Download size={15} />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCancelModalOrder(item);
+                  setCancelMode("partial");
+                  setCancelEditItems(
+                    (item.items || []).map((it) => ({
+                      ...it,
+                      qty: Number(it.qty) || 0,
+                      rate: Number(it.rate) || 0,
+                      gstPercent: Number(it.gstPercent ?? it.gst_percent) || 0,
+                      totalValue: Number(it.totalValue) || 0,
+                    })),
+                  );
+                }}
+                className="px-2.5 py-1 text-[11px] font-semibold text-red-600 bg-red-50 hover:bg-red-100 border border-red-200 rounded-lg transition cursor-pointer"
+                title="Cancel Order (Full or Partial)"
+              >
+                Cancel
               </button>
               {item.poImage ? (
                 <button
@@ -1943,6 +1968,218 @@ export default function PurchaseOrder() {
         extraAction={alertConfig.extraAction}
         onClose={() => setAlertConfig({ ...alertConfig, isOpen: false, extraAction: null })}
       />
+
+      {cancelModalOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
+          <div className="bg-white rounded-2xl w-full max-w-2xl shadow-2xl border border-gray-200 overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100 bg-gray-50">
+              <div>
+                <h3 className="text-base font-bold text-gray-900">
+                  Cancel / Edit Order
+                </h3>
+                <p className="text-xs text-gray-500">
+                  {cancelModalOrder.orderId} • {cancelModalOrder.poNumber} •{" "}
+                  {cancelModalOrder.partyName}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCancelModalOrder(null)}
+                className="p-1.5 text-gray-400 hover:text-gray-700 rounded-lg hover:bg-gray-200/60"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 max-h-[70vh] overflow-y-auto">
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-3 bg-slate-50 rounded-xl border border-slate-200 text-xs">
+                <div>
+                  <span className="text-gray-500 block">Order ID</span>
+                  <span className="font-bold text-gray-900">
+                    {cancelModalOrder.orderId}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block">Party Name</span>
+                  <span className="font-semibold text-gray-900">
+                    {cancelModalOrder.partyName}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-gray-500 block">Current Order Value</span>
+                  <span className="font-bold text-emerald-600">
+                    ₹{(cancelModalOrder.totalPOValue || 0).toFixed(2)}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={() => setCancelMode("partial")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    cancelMode === "partial"
+                      ? "bg-indigo-600 text-white border-indigo-600"
+                      : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  Partial Cancel (Edit Qty / Value)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCancelMode("full")}
+                  className={`flex-1 py-2 px-3 rounded-xl text-xs font-bold border transition cursor-pointer ${
+                    cancelMode === "full"
+                      ? "bg-red-600 text-white border-red-600"
+                      : "bg-white text-gray-700 border-gray-200 hover:bg-gray-50"
+                  }`}
+                >
+                  Full Order Cancel (Remove)
+                </button>
+              </div>
+
+              {cancelMode === "partial" ? (
+                <div className="space-y-3">
+                  <div className="border border-gray-200 rounded-xl overflow-hidden">
+                    <table className="w-full text-xs">
+                      <thead className="bg-gray-50 text-gray-600 font-semibold">
+                        <tr>
+                          <th className="px-3 py-2 text-left">Item</th>
+                          <th className="px-3 py-2 text-right">Rate</th>
+                          <th className="px-3 py-2 text-right">Qty</th>
+                          <th className="px-3 py-2 text-right">Item Value (₹)</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-gray-100">
+                        {cancelEditItems.map((it, idx) => (
+                          <tr key={it.productNumber || idx}>
+                            <td className="px-3 py-2 font-medium text-gray-800">
+                              {it.productName || it.itemName || it.sku || `Item ${idx + 1}`}
+                            </td>
+                            <td className="px-3 py-2 text-right text-gray-600">
+                              ₹{Number(it.rate || 0).toFixed(2)}
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={it.qty}
+                                onChange={(e) => {
+                                  const newQty = Math.max(0, Number(e.target.value) || 0);
+                                  const rate = Number(it.rate) || 0;
+                                  const gst = Number(it.gstPercent) || 0;
+                                  const base = newQty * rate;
+                                  const newTotal = base + (base * gst) / 100;
+                                  setCancelEditItems((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx
+                                        ? {
+                                            ...row,
+                                            qty: newQty,
+                                            totalValue: Number(newTotal.toFixed(2)),
+                                          }
+                                        : row,
+                                    ),
+                                  );
+                                }}
+                                className="w-20 px-2 py-1 text-right border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                              />
+                            </td>
+                            <td className="px-3 py-2 text-right">
+                              <input
+                                type="number"
+                                min="0"
+                                step="any"
+                                value={it.totalValue}
+                                onChange={(e) => {
+                                  const newVal = Math.max(0, Number(e.target.value) || 0);
+                                  setCancelEditItems((prev) =>
+                                    prev.map((row, rIdx) =>
+                                      rIdx === idx ? { ...row, totalValue: newVal } : row,
+                                    ),
+                                  );
+                                }}
+                                className="w-24 px-2 py-1 text-right border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 font-semibold text-emerald-700"
+                              />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <div className="flex items-center justify-between px-4 py-3 bg-emerald-50 border border-emerald-200 rounded-xl text-xs">
+                    <span className="font-semibold text-emerald-800">
+                      Updated Total Order Value
+                    </span>
+                    <span className="text-base font-bold text-emerald-700">
+                      ₹
+                      {cancelEditItems
+                        .reduce((sum, it) => sum + (Number(it.totalValue) || 0), 0)
+                        .toFixed(2)}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="p-4 bg-red-50 border border-red-200 rounded-xl text-xs text-red-700">
+                  Confirm karne par poora order{" "}
+                  <span className="font-bold">{cancelModalOrder.orderId}</span>{" "}
+                  system se remove ho jayega.
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 px-6 py-4 border-t border-gray-100 bg-gray-50">
+              <button
+                type="button"
+                onClick={() => setCancelModalOrder(null)}
+                className="px-4 py-2 text-xs font-semibold text-gray-600 hover:text-gray-800 bg-white border border-gray-200 rounded-xl"
+              >
+                Close
+              </button>
+              {cancelMode === "partial" ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const newTotalPOValue = cancelEditItems.reduce(
+                      (sum, it) => sum + (Number(it.totalValue) || 0),
+                      0,
+                    );
+                    const updatedOrder = {
+                      ...cancelModalOrder,
+                      items: cancelEditItems,
+                      totalPOValue: Number(newTotalPOValue.toFixed(2)),
+                    };
+                    updateReceivedOrderItemsAndTotal(updatedOrder);
+                    toast.success(
+                      `Order ${cancelModalOrder.orderId} updated (₹${newTotalPOValue.toFixed(2)})`,
+                    );
+                    setCancelModalOrder(null);
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-white bg-indigo-600 hover:bg-indigo-700 rounded-xl cursor-pointer"
+                >
+                  Save Updated Order
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    deleteReceivedOrder(cancelModalOrder);
+                    toast.success(
+                      `Order ${cancelModalOrder.orderId || cancelModalOrder.poNumber || ""} cancelled and removed`,
+                    );
+                    setCancelModalOrder(null);
+                  }}
+                  className="px-4 py-2 text-xs font-bold text-white bg-red-600 hover:bg-red-700 rounded-xl cursor-pointer"
+                >
+                  Confirm Full Cancel
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

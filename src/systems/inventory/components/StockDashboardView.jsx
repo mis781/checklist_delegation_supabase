@@ -1394,7 +1394,9 @@ export default function StockDashboardView({ activeUser }) {
           ).toUpperCase();
           const isFG =
             rawType === "FG" ||
-            (m.category && m.category.toLowerCase().trim() !== "raw material");
+            (!rawType &&
+              m.category &&
+              m.category.toLowerCase().trim() !== "raw material");
           map.set(skuKey.toLowerCase(), {
             id: m.masterMaterialId || null, // Phase 5 — carry master FK for dropdown capture
             sku: skuKey,

@@ -725,6 +725,86 @@ export async function createReceivedOrder(orderPayload) {
   }
 }
 
+export async function deleteReceivedOrder(order) {
+  try {
+    const dbId = typeof order === "object" ? order.id : order;
+    const orderNumber = typeof order === "object" ? order.orderId : null;
+
+    if (dbId && !String(dbId).startsWith("OR-")) {
+      await supabase.from("o2d_order_items").delete().eq("order_id", dbId);
+      const { error } = await supabase.from("o2d_orders").delete().eq("id", dbId);
+      if (error) throw error;
+    } else if (orderNumber || dbId) {
+      const targetOrderNo = orderNumber || dbId;
+      const { data: found } = await supabase
+        .from("o2d_orders")
+        .select("id")
+        .eq("order_number", targetOrderNo)
+        .limit(1);
+      if (found && found[0]?.id) {
+        await supabase.from("o2d_order_items").delete().eq("order_id", found[0].id);
+        const { error } = await supabase.from("o2d_orders").delete().eq("id", found[0].id);
+        if (error) throw error;
+      }
+    }
+    return true;
+  } catch (err) {
+    console.error("[o2dApi] deleteReceivedOrder error:", err);
+    throw err;
+  }
+}
+
+export async function updateReceivedOrderItemsAndTotal(order) {
+  try {
+    const dbId = order?.id;
+    const orderNumber = order?.orderId;
+    let targetOrderId = dbId && !String(dbId).startsWith("OR-") ? dbId : null;
+
+    if (!targetOrderId && orderNumber) {
+      const { data: found } = await supabase
+        .from("o2d_orders")
+        .select("id")
+        .eq("order_number", orderNumber)
+        .limit(1);
+      if (found && found[0]?.id) targetOrderId = found[0].id;
+    }
+
+    if (!targetOrderId) return false;
+
+    const totalPoValue = toNum(order.totalPOValue);
+    const { error: orderErr } = await supabase
+      .from("o2d_orders")
+      .update({ total_po_value: totalPoValue })
+      .eq("id", targetOrderId);
+    if (orderErr) throw orderErr;
+
+    for (const it of order.items || []) {
+      if (it.id && !String(it.id).startsWith("item-")) {
+        await supabase
+          .from("o2d_order_items")
+          .update({
+            qty: toNum(it.qty),
+            total_value: toNum(it.totalValue),
+          })
+          .eq("id", it.id);
+      } else if (it.productNumber) {
+        await supabase
+          .from("o2d_order_items")
+          .update({
+            qty: toNum(it.qty),
+            total_value: toNum(it.totalValue),
+          })
+          .eq("order_id", targetOrderId)
+          .eq("product_number", it.productNumber);
+      }
+    }
+    return true;
+  } catch (err) {
+    console.error("[o2dApi] updateReceivedOrderItemsAndTotal error:", err);
+    throw err;
+  }
+}
+
 /**
  * Validate Order Items & sync order validation gate
  */
