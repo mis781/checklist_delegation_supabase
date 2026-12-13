@@ -634,6 +634,50 @@ export async function capturePeriodSnapshot({
   return { count: snapshotRows.length, range, rows: snapshotRows };
 }
 
+/**
+ * Automatically capture the previous closed weekly and monthly snapshots
+ * if they are not already stored in mis_snapshots.
+ * Guarded per browser session so it only runs once.
+ */
+export async function ensurePreviousPeriodSnapshots() {
+  const guardKey = "botivate_mis_auto_snapshot_checked_v1";
+  try {
+    if (typeof sessionStorage !== "undefined" && sessionStorage.getItem(guardKey)) {
+      return;
+    }
+    if (typeof sessionStorage !== "undefined") {
+      sessionStorage.setItem(guardKey, "1");
+    }
+  } catch {
+    // ignore storage errors
+  }
+
+  for (const pType of ["weekly", "monthly"]) {
+    try {
+      const range = getClosedPreviousPeriodRange(pType);
+      const existing = await fetchPeriodSnapshots({
+        periodType: pType,
+        fromDate: range.startDate,
+        toDate: range.endDate,
+      });
+      const hasPeriod = existing.some(
+        (s) =>
+          String(s.date_start || "").split("T")[0] === range.startDate &&
+          String(s.date_end || "").split("T")[0] === range.endDate,
+      );
+      if (!hasPeriod) {
+        await capturePeriodSnapshot({
+          periodType: pType,
+          startDate: range.startDate,
+          endDate: range.endDate,
+        });
+      }
+    } catch (err) {
+      console.warn(`Auto-capture ${pType} snapshot skipped:`, err);
+    }
+  }
+}
+
 export async function fetchAutoSubmitSetting() {
   try {
     const { data, error } = await supabase
@@ -842,8 +886,12 @@ export async function fetchLiveMisDashboardData({
         scopedUsers = scopedUsers.filter((u) => u.user_name === selectedUser);
       }
       if (companyFilter && companyFilter !== "all") {
-        scopedUsers = scopedUsers.filter(
-          (u) => String(u.company || "").toLowerCase() === companyFilter.toLowerCase(),
+        const targetCompany = companyFilter.trim().toLowerCase();
+        scopedUsers = scopedUsers.filter((u) =>
+          String(u.company || "")
+            .split(",")
+            .map((c) => c.trim().toLowerCase())
+            .includes(targetCompany),
         );
       }
       if (department && department !== "all") {
@@ -974,9 +1022,22 @@ export async function fetchLiveMisDashboardData({
     return {
       ...summary,
       peopleRows,
-      companies: Array.from(
-        new Set(allUsers.map((u) => u.company).filter(Boolean)),
-      ).sort(),
+      companies: (() => {
+        const byLower = new Map();
+        allUsers.forEach((u) => {
+          String(u.company || "")
+            .split(",")
+            .map((c) => c.trim())
+            .filter(Boolean)
+            .forEach((c) => {
+              const key = c.toLowerCase();
+              if (!byLower.has(key)) byLower.set(key, c);
+            });
+        });
+        return Array.from(byLower.values()).sort((a, b) =>
+          a.localeCompare(b, undefined, { sensitivity: "base" }),
+        );
+      })(),
     };
   } catch (err) {
     console.error("fetchLiveMisDashboardData unexpected error:", err);

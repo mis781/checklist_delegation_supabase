@@ -14,11 +14,17 @@ function fmtDate(d) {
   if (!d) return "—";
   const dt = d instanceof Date ? d : new Date(d);
   if (isNaN(dt.getTime())) return "—";
-  return dt.toLocaleDateString("en-GB", {
+  const datePart = dt.toLocaleDateString("en-GB", {
     day: "2-digit",
     month: "short",
     year: "numeric",
   });
+  const timePart = dt.toLocaleTimeString("en-US", {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: true,
+  });
+  return `${datePart}, ${timePart}`;
 }
 
 export default function UserDetailsModal({

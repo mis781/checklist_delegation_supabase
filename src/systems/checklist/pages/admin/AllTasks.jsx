@@ -623,8 +623,8 @@ const AllTasks = () => {
           }
         }
 
-        // Fetch
-        const { data, error: fetchError } = await query.limit(10000);
+        // Fetch (capped at 500 for fast page load)
+        const { data, error: fetchError } = await query.limit(500);
         if (fetchError) throw fetchError;
         allFetchedData = data || [];
       }

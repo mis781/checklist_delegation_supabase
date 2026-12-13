@@ -39,6 +39,7 @@ import {
   computeDashboardSummaryFromRows,
   hasFullMisAccess,
   detectPeriodKind,
+  ensurePreviousPeriodSnapshots,
 } from "../services/misApi";
 import {
   getDefaultWeekRange,
@@ -235,6 +236,12 @@ export default function MisDashboardPage() {
     loadDashboard();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startDate, endDate, selectedUsers, companyFilter]);
+
+  useEffect(() => {
+    if (canSeeAllUsers) {
+      ensurePreviousPeriodSnapshots().catch(() => {});
+    }
+  }, [canSeeAllUsers]);
 
   const designations = useMemo(() => {
     const set = new Set();
