@@ -24,8 +24,8 @@ export function usePendingSummary() {
   const query = useQuery({
     queryKey: PENDING_SUMMARY_QUERY_KEY,
     queryFn: fetchPendingSummaryData,
-    staleTime: 90 * 1000, // 90 seconds
-    refetchInterval: 2 * 60 * 1000, // 2 minutes background refetch
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    refetchInterval: 5 * 60 * 1000, // 5 minutes background refetch
     refetchOnWindowFocus: false,
     placeholderData: keepPreviousData,
   });

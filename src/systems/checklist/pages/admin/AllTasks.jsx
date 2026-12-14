@@ -574,14 +574,14 @@ const AllTasks = () => {
           .gte("planned_date", pastDate.toISOString().split("T")[0] + "T00:00:00")
           .lt("planned_date", todayStr + "T00:00:00")
           .order("planned_date", { ascending: false })
-          .limit(1000);
+          .limit(300);
 
         // 2. Today and Upcoming tasks (ascending order so today and immediate upcoming are guaranteed)
         const upcomingPromise = baseQueryUpcoming
           .gte("planned_date", todayStr + "T00:00:00")
           .lte("planned_date", futureDate.toISOString().split("T")[0] + "T23:59:59")
           .order("planned_date", { ascending: true })
-          .limit(1000);
+          .limit(300);
 
         const [overdueRes, upcomingRes] = await Promise.all([
           overduePromise,
