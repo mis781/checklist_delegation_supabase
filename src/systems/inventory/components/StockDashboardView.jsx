@@ -5531,10 +5531,10 @@ export default function StockDashboardView({ activeUser }) {
                                         label:
                                           m.name &&
                                             m.name.toLowerCase().trim() !==
-                                            m.sku.toLowerCase().trim()
-                                            ? `${m.sku} - ${m.name}`
-                                            : m.sku,
-                                        value: m.sku,
+                                            (m.sku || "").toLowerCase().trim()
+                                            ? `${m.sku || ""} - ${m.name}`
+                                            : m.sku || "",
+                                        value: m.sku || "",
                                       }))}
                                       placeholder="Select SKU / Material..."
                                     />
@@ -5725,10 +5725,10 @@ export default function StockDashboardView({ activeUser }) {
                                     label:
                                       m.name &&
                                         m.name.toLowerCase().trim() !==
-                                        m.sku.toLowerCase().trim()
-                                        ? `${m.sku} - ${m.name}`
-                                        : m.sku,
-                                    value: m.sku,
+                                        (m.sku || "").toLowerCase().trim()
+                                        ? `${m.sku || ""} - ${m.name}`
+                                        : m.sku || "",
+                                    value: m.sku || "",
                                   }))}
                                   placeholder="Select Finished Goods SKU..."
                                 />
