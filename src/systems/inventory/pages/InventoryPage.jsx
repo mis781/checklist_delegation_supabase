@@ -53,7 +53,11 @@ const PAGE_META = {
 
 export default function InventoryPage() {
   const dispatch = useDispatch();
-  const { loading, error } = useSelector((state) => state.inventory);
+  const { loading: rawLoading, error, materials: invMaterials } = useSelector(
+    (state) => state.inventory,
+  );
+  // Only block the page on the initial load; background refetches must not unmount child views (e.g. open modals)
+  const loading = rawLoading && !(invMaterials && invMaterials.length > 0);
 
   const { tabId } = useParams();
   const navigate = useNavigate();
