@@ -248,25 +248,15 @@ const Setting = () => {
 
   // Add real-time subscription
   useEffect(() => {
-    // Subscribe to users table changes
-    const subscription = supabase
-      .channel("users-changes")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "users",
-        },
-        () => {
-          // Refresh user data when any change occurs
-          dispatch(userDetails());
-        },
-      )
-      .subscribe();
+    const onFocus = () => dispatch(userDetails());
+    window.addEventListener("focus", onFocus);
 
-    // Set up interval to check device logs every 60 seconds (reduced frequency)
-    const intervalId = setInterval(fetchDeviceLogsAndUpdateStatus, 60000);
+    // Set up visibility-aware interval to check device logs every 2 minutes
+    const intervalId = setInterval(() => {
+      if (document.visibilityState === "visible") {
+        fetchDeviceLogsAndUpdateStatus();
+      }
+    }, 120000);
 
     // Initial fetch of device logs
     fetchDeviceLogsAndUpdateStatus();
@@ -277,7 +267,7 @@ const Setting = () => {
     dispatch(givenByDetails()); // Fetch givenBy details on mount
 
     return () => {
-      subscription.unsubscribe();
+      window.removeEventListener("focus", onFocus);
       clearInterval(intervalId);
     };
   }, [dispatch, fetchDeviceLogsAndUpdateStatus]);

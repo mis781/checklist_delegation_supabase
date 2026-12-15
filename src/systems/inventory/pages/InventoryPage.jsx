@@ -75,43 +75,14 @@ export default function InventoryPage() {
     dispatch(fetchTransfers());
   }, [dispatch]);
 
-  // Realtime subscription for auto-refresh on internal transfer and recycle table changes
+  // Refresh inventory & transfers on window focus
   useEffect(() => {
-    const transferChannel = supabase
-      .channel("internal-transfer-watch")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "inventory_internal_transfer",
-        },
-        () => {
-          dispatch(fetchTransfers());
-          dispatch(fetchInventoryData());
-        },
-      )
-      .subscribe();
-
-    const recycleChannel = supabase
-      .channel("inventory-recycle-watch")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "inventory_recycle",
-        },
-        () => {
-          dispatch(fetchInventoryData());
-        },
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(transferChannel);
-      supabase.removeChannel(recycleChannel);
+    const onFocus = () => {
+      dispatch(fetchTransfers());
+      dispatch(fetchInventoryData());
     };
+    window.addEventListener("focus", onFocus);
+    return () => window.removeEventListener("focus", onFocus);
   }, [dispatch]);
 
   // Derived user credentials from simulation switches

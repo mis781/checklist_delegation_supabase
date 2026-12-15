@@ -228,19 +228,10 @@ export default function OrderMasterSettingsView() {
       // ignore
     }
 
-    // Live Supabase Broadcast + Realtime channel subscription for instant cross-device updates
+    // Live Supabase Broadcast channel subscription for instant cross-device updates
     const channel = supabase
       .channel("o2d_master_broadcast_channel")
       .on("broadcast", { event: "master_updated" }, () => {
-        handleDataChanged();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "o2d_parties" }, () => {
-        handleDataChanged();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "o2d_persons" }, () => {
-        handleDataChanged();
-      })
-      .on("postgres_changes", { event: "*", schema: "public", table: "o2d_validation_checklist" }, () => {
         handleDataChanged();
       })
       .subscribe();

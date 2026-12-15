@@ -1167,24 +1167,12 @@ export default function GlobalSettings() {
     };
     fetchDivisions();
 
-    // Setup real-time postgres changes listener
-    const subscription = supabase
-      .channel("global-settings-users")
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "users",
-        },
-        () => {
-          dispatch(userDetails());
-        },
-      )
-      .subscribe();
+    // Refresh user list on window focus
+    const onFocus = () => dispatch(userDetails());
+    window.addEventListener("focus", onFocus);
 
     return () => {
-      subscription.unsubscribe();
+      window.removeEventListener("focus", onFocus);
     };
   }, [dispatch]);
 
