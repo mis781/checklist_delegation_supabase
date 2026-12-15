@@ -66,44 +66,80 @@ export function getClosedPreviousPeriodRange(periodType = "weekly") {
 /**
  * Fetch active users from users master table
  */
+const MIS_USERS_CACHE_TTL_MS = 300_000;
+let _misUsersCache = null; // { ts, data }
+let _misUsersInFlight = null;
+
 export async function fetchMisUsers() {
-  try {
-    const { data, error } = await supabase
-      .from("users")
-      .select("*")
-      .not("user_name", "is", null)
-      .neq("user_name", "");
-
-    if (error) {
-      console.warn("Error fetching users for MIS:", error);
-      return [];
-    }
-
-    const activeUsers = (data || []).filter(
-      (u) => String(u.status || "active").toLowerCase() !== "inactive",
-    );
-
-    const map = new Map();
-    activeUsers.forEach((u) => {
-      const name = (u.user_name || "").trim();
-      if (name && !map.has(name.toLowerCase())) {
-        map.set(name.toLowerCase(), {
-          ...u,
-          user_name: name,
-          designation: u.Designation || u.designation || u.role || "Employee",
-          company: u.division || u.company || "Botivate",
-          department: u.department || "General",
-        });
-      }
-    });
-
-    return Array.from(map.values()).sort((a, b) =>
-      a.user_name.localeCompare(b.user_name),
-    );
-  } catch (err) {
-    console.error("fetchMisUsers unexpected error:", err);
-    return [];
+  if (_misUsersCache && Date.now() - _misUsersCache.ts < MIS_USERS_CACHE_TTL_MS) {
+    return _misUsersCache.data;
   }
+  try {
+    const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("mis_users_cache_v1") : null;
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed?.ts && Date.now() - parsed.ts < MIS_USERS_CACHE_TTL_MS && Array.isArray(parsed.data)) {
+        _misUsersCache = parsed;
+        return parsed.data;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  if (_misUsersInFlight) return _misUsersInFlight;
+
+  _misUsersInFlight = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from("users")
+        .select("id,user_name,email_id,role,department,division,page_access,status,employee_id")
+        .not("user_name", "is", null)
+        .neq("user_name", "");
+
+      if (error) {
+        console.warn("Error fetching users for MIS:", error);
+        return [];
+      }
+
+      const activeUsers = (data || []).filter(
+        (u) => String(u.status || "active").toLowerCase() !== "inactive",
+      );
+
+      const map = new Map();
+      activeUsers.forEach((u) => {
+        const name = (u.user_name || "").trim();
+        if (name && !map.has(name.toLowerCase())) {
+          map.set(name.toLowerCase(), {
+            ...u,
+            user_name: name,
+            designation: u.Designation || u.designation || u.role || "Employee",
+            company: u.division || u.company || "Botivate",
+            department: u.department || "General",
+          });
+        }
+      });
+
+      const sorted = Array.from(map.values()).sort((a, b) =>
+        a.user_name.localeCompare(b.user_name),
+      );
+      _misUsersCache = { ts: Date.now(), data: sorted };
+      try {
+        if (typeof sessionStorage !== "undefined") {
+          sessionStorage.setItem("mis_users_cache_v1", JSON.stringify(_misUsersCache));
+        }
+      } catch {
+        // ignore storage errors
+      }
+      return sorted;
+    } catch (err) {
+      console.error("fetchMisUsers unexpected error:", err);
+      return [];
+    } finally {
+      _misUsersInFlight = null;
+    }
+  })();
+
+  return _misUsersInFlight;
 }
 
 export function getLocalCommitments() {
@@ -260,6 +296,9 @@ export async function fetchCommitmentHistory({
     }
     if (department && department !== "all") {
       query = query.eq("department", department);
+    }
+    if (periodType && periodType !== "all") {
+      query = query.eq("period_type", periodType);
     }
 
     const { data, error } = await query;

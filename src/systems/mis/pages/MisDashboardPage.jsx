@@ -238,9 +238,11 @@ export default function MisDashboardPage() {
   }, [startDate, endDate, selectedUsers, companyFilter]);
 
   useEffect(() => {
-    if (canSeeAllUsers) {
+    if (!canSeeAllUsers) return;
+    const timer = setTimeout(() => {
       ensurePreviousPeriodSnapshots().catch(() => {});
-    }
+    }, 6000);
+    return () => clearTimeout(timer);
   }, [canSeeAllUsers]);
 
   const designations = useMemo(() => {

@@ -1,11 +1,33 @@
 // Shared helpers for the cross-system pending summary (PC Dashboard + sidebar badges)
 
 // Supabase caps a single select at the project's max-rows setting, so page through big tables
-export async function fetchAllRows(buildQuery, pageSize = 1000) {
-  const rows = [];
-  for (let from = 0; ; from += pageSize) {
-    const { data, error } = await buildQuery().range(from, from + pageSize - 1);
-    if (error) throw error;
+export async function fetchAllRows(buildQuery, pageSize = 1000, concurrency = 6) {
+  const { data: firstPage, count, error } = await buildQuery().range(0, pageSize - 1);
+  if (error) throw error;
+  const rows = [...(firstPage || [])];
+  if (!firstPage || firstPage.length < pageSize) return rows;
+
+  if (typeof count === "number" && count > pageSize) {
+    const offsets = [];
+    for (let from = pageSize; from < count; from += pageSize) {
+      offsets.push(from);
+    }
+    for (let i = 0; i < offsets.length; i += concurrency) {
+      const batch = offsets.slice(i, i + concurrency);
+      const results = await Promise.all(
+        batch.map((from) => buildQuery().range(from, from + pageSize - 1))
+      );
+      for (const res of results) {
+        if (res.error) throw res.error;
+        if (res.data?.length) rows.push(...res.data);
+      }
+    }
+    return rows;
+  }
+
+  for (let from = pageSize; ; from += pageSize) {
+    const { data, error: pageErr } = await buildQuery().range(from, from + pageSize - 1);
+    if (pageErr) throw pageErr;
     rows.push(...(data || []));
     if (!data || data.length < pageSize) break;
   }

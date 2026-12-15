@@ -23,11 +23,14 @@ import {
  * Robust local/IST date parser supporting YYYY-MM-DD, DD/MM/YYYY, ISO, and Date objects.
  * Never uses Date.prototype.toISOString() for local calendar days.
  */
+const _parseDateCache = new Map();
 export function parseDateSafe(val) {
   if (!val) return null;
   if (val instanceof Date) return isNaN(val.getTime()) ? null : val;
   const str = String(val).trim();
   if (!str) return null;
+  if (_parseDateCache.has(str)) return _parseDateCache.get(str);
+  let result = null;
 
   // DD/MM/YYYY or DD/MM/YYYY HH:mm:ss
   const dmy = str.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
@@ -40,19 +43,23 @@ export function parseDateSafe(val) {
       Number(dmy[5] || 0),
       Number(dmy[6] || 0),
     );
-    return isNaN(d.getTime()) ? null : d;
+    result = isNaN(d.getTime()) ? null : d;
+  } else {
+    // Bare YYYY-MM-DD (treat as local/IST calendar date, NOT UTC midnight)
+    const ymdOnly = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+    if (ymdOnly) {
+      const d = new Date(Number(ymdOnly[1]), Number(ymdOnly[2]) - 1, Number(ymdOnly[3]));
+      result = isNaN(d.getTime()) ? null : d;
+    } else {
+      // ISO timestamp or YYYY-MM-DDTHH:mm:ss
+      const d = new Date(str);
+      result = isNaN(d.getTime()) ? null : d;
+    }
   }
 
-  // Bare YYYY-MM-DD (treat as local/IST calendar date, NOT UTC midnight)
-  const ymdOnly = str.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
-  if (ymdOnly) {
-    const d = new Date(Number(ymdOnly[1]), Number(ymdOnly[2]) - 1, Number(ymdOnly[3]));
-    return isNaN(d.getTime()) ? null : d;
-  }
-
-  // ISO timestamp or YYYY-MM-DDTHH:mm:ss
-  const d = new Date(str);
-  return isNaN(d.getTime()) ? null : d;
+  if (_parseDateCache.size > 10000) _parseDateCache.clear();
+  _parseDateCache.set(str, result);
+  return result;
 }
 
 export function startOfDayMs(val) {
@@ -182,7 +189,10 @@ export function creditable(item, usernameLower) {
 /**
  * Parse a user's `users.page_access` once to get their `.mis` sections + allowed divisions.
  */
+const _userProfileCache = new Map();
 export function getUserMisProfile(user) {
+  const cacheKey = `${user?.user_name || ""}|${user?.role || ""}|${user?.division || ""}|${user?.page_access || ""}`;
+  if (_userProfileCache.has(cacheKey)) return _userProfileCache.get(cacheKey);
   const { all, map } = parsePageAccess(user.page_access || "");
   const misSections = new Set();
   Object.entries(map).forEach(([pageId, entry]) => {
@@ -203,13 +213,16 @@ export function getUserMisProfile(user) {
     if (parsed.length > 0) allowedDivisions = parsed;
   }
 
-  return {
+  const profile = {
     usernameLower: cleanUser(user.user_name),
     isAdmin: isAdministrator(user.role, user.user_name),
     hasAllAccessToken: all,
     misSections,
     allowedDivisions,
   };
+  if (_userProfileCache.size > 500) _userProfileCache.clear();
+  _userProfileCache.set(cacheKey, profile);
+  return profile;
 }
 
 const ALWAYS_INCLUDED_SECTIONS = new Set([
@@ -229,16 +242,16 @@ export function isSectionIncludedForUser(sectionKey, profile) {
 // PER-SYSTEM WORK EXTRACTORS
 // ============================================================================
 
-async function fetchTasksSafe(primaryTable, fallbackTable = null) {
+async function fetchTasksSafe(primaryTable, fallbackTable = null, columns = "*") {
   try {
-    const rows = await fetchAllRows(() => supabase.from(primaryTable).select("*"));
+    const rows = await fetchAllRows(() => supabase.from(primaryTable).select(columns, { count: "exact" }));
     if (rows && rows.length > 0) return rows;
   } catch (err) {
     console.warn(`MIS Engine: could not read ${primaryTable}:`, err?.message || err);
   }
   if (fallbackTable) {
     try {
-      return await fetchAllRows(() => supabase.from(fallbackTable).select("*"));
+      return await fetchAllRows(() => supabase.from(fallbackTable).select(columns, { count: "exact" }));
     } catch (fbErr) {
       console.warn(`MIS Engine: fallback ${fallbackTable} failed:`, fbErr?.message || fbErr);
     }
@@ -1251,7 +1264,35 @@ async function buildDocsWork() {
  * Only fetches stage-based systems that at least one user in `users` has switched `.mis` on.
  */
 const misWorkCache = new Map(); // key -> { ts, promise, data }
-const MIS_WORK_CACHE_TTL_MS = 60_000;
+const MIS_WORK_CACHE_TTL_MS = 300_000;
+const _workIndexCache = new WeakMap();
+
+function getWorkIndex(allItems) {
+  let idx = _workIndexCache.get(allItems);
+  if (idx) return idx;
+  const byOwner = new Map();
+  const sharedBySection = new Map();
+  for (const item of allItems) {
+    if (item.ownerId) {
+      let arr = byOwner.get(item.ownerId);
+      if (!arr) {
+        arr = [];
+        byOwner.set(item.ownerId, arr);
+      }
+      arr.push(item);
+    } else {
+      let arr = sharedBySection.get(item.sectionKey);
+      if (!arr) {
+        arr = [];
+        sharedBySection.set(item.sectionKey, arr);
+      }
+      arr.push(item);
+    }
+  }
+  idx = { byOwner, sharedBySection };
+  _workIndexCache.set(allItems, idx);
+  return idx;
+}
 
 export async function fetchAllMisWorkItems(users = []) {
   const activePrefixes = new Set();
@@ -1317,16 +1358,27 @@ export function countWorkForUser(allItems, user, { startMs, endMs, nowMs }) {
   let allPending = 0;
 
   const sectionMap = new Map();
+  const { byOwner, sharedBySection } = getWorkIndex(allItems);
 
-  for (const item of allItems) {
-    if (!isSectionIncludedForUser(item.sectionKey, profile)) continue;
-
-    // For shared stage items, enforce user's division boundary if restricted
-    if (!item.ownerId && profile.allowedDivisions && item.division) {
-      if (!isDivisionAllowed(item.division, profile.allowedDivisions)) continue;
+  const buckets = [];
+  const ownItems = byOwner.get(profile.usernameLower);
+  if (ownItems) buckets.push(ownItems);
+  for (const [secKey, secItems] of sharedBySection) {
+    if (isSectionIncludedForUser(secKey, profile)) {
+      buckets.push(secItems);
     }
+  }
 
-    if (!creditable(item, profile.usernameLower)) continue;
+  for (const bucket of buckets) {
+    for (const item of bucket) {
+      if (!isSectionIncludedForUser(item.sectionKey, profile)) continue;
+
+      // For shared stage items, enforce user's division boundary if restricted
+      if (!item.ownerId && profile.allowedDivisions && item.division) {
+        if (!isDivisionAllowed(item.division, profile.allowedDivisions)) continue;
+      }
+
+      if (!creditable(item, profile.usernameLower)) continue;
 
     const inPeriod = item.dateMs >= startMs && item.dateMs <= endMs;
     const isBacklogPending = item.pending && item.dateMs <= nowMs;
@@ -1372,6 +1424,7 @@ export function countWorkForUser(allItems, user, { startMs, endMs, nowMs }) {
     }
 
     sec.items.push(item);
+    }
   }
 
   const percentDone = total > 0 ? Math.round((done / total) * 100) : null;
