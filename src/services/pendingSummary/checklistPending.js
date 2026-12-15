@@ -155,7 +155,7 @@ async function fetchDelegationItems(ctx, countsOnly) {
       scopeFilter(
         supabase
           .from("delegation")
-          .select("*")
+          .select("task_id,task_description,given_by,name,department,planned_date,created_at,division,status,submission_date")
           .or("submission_date.is.null,status.neq.done"),
       ).order("planned_date", { ascending: true }),
     ),
