@@ -279,7 +279,7 @@ export async function fetchCommitmentHistory({
   try {
     let query = supabase
       .from("mis_commitments")
-      .select("*")
+      .select("id,user_name,department,period_type,date_start,date_end,planned_not_done,planned_late,commitment_text,source,updated_at,created_at")
       .order("date_start", { ascending: false });
 
     if (isPaginated) {
@@ -491,18 +491,44 @@ export async function saveBulkCommitments(
 ) {
   if (!records.length) return { success: true, count: 0 };
   try {
-    let savedCount = 0;
-    for (const r of records) {
-      const res = await saveMisCommitment({
-        ...r,
-        date_start: r.date_start || defaultDates.startDate,
-        date_end: r.date_end || defaultDates.endDate,
-        period_type: r.period_type || defaultDates.periodType || "weekly",
-        source: r.source || source,
-      });
-      if (!res.error && !res.skippedManual) savedCount += 1;
+    const normalized = records.map((r) => ({
+      user_name: r.user_name,
+      department: r.department || "General",
+      date_start: String(r.date_start || defaultDates.startDate || "").split("T")[0],
+      date_end: String(r.date_end || defaultDates.endDate || "").split("T")[0],
+      period_type: r.period_type || defaultDates.periodType || "weekly",
+      planned_not_done: Number(r.planned_not_done ?? 0),
+      planned_late: Number(r.planned_late ?? 0),
+      commitment_text: r.commitment_text || "",
+      source: r.source || source,
+      updated_at: new Date().toISOString(),
+    }));
+
+    // Merge into localStorage respecting MANUAL-beats-AUTO
+    const localList = getLocalCommitments();
+    const localMap = new Map(localList.map((c) => [commitmentKey(c), c]));
+    const toUpsert = [];
+    for (const item of normalized) {
+      const k = commitmentKey(item);
+      const existing = localMap.get(k);
+      if (existing && existing.source === "MANUAL" && item.source === "AUTO") {
+        continue;
+      }
+      localMap.set(k, { ...existing, ...item, id: existing?.id || `local-${Date.now()}-${Math.random().toString(36).slice(2, 7)}` });
+      toUpsert.push(item);
     }
-    return { success: true, count: savedCount, error: null };
+    saveLocalCommitments(Array.from(localMap.values()));
+
+    if (toUpsert.length > 0) {
+      const { error } = await supabase
+        .from("mis_commitments")
+        .upsert(toUpsert, { onConflict: "user_name,date_start,date_end,period_type" });
+      if (error) {
+        console.warn("saveBulkCommitments Supabase upsert warning:", error.message);
+      }
+    }
+
+    return { success: true, count: toUpsert.length, error: null };
   } catch (err) {
     console.error("saveBulkCommitments error:", err);
     return { success: false, count: 0, error: err };
