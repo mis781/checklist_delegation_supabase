@@ -242,19 +242,28 @@ export function isSectionIncludedForUser(sectionKey, profile) {
 // PER-SYSTEM WORK EXTRACTORS
 // ============================================================================
 
-async function fetchTasksSafe(primaryTable, fallbackTable = null, columns = "*") {
+async function fetchTasksSafe(primaryTable, fallbackTable = null, columns = "*", orderBy = "task_id") {
+  let primaryErr = null;
   try {
-    const rows = await fetchAllRows(() => supabase.from(primaryTable).select(columns, { count: "exact" }));
+    const rows = await fetchAllRows(() =>
+      supabase.from(primaryTable).select(columns, { count: "exact" }).order(orderBy, { ascending: true })
+    );
     if (rows && rows.length > 0) return rows;
   } catch (err) {
+    primaryErr = err;
     console.warn(`MIS Engine: could not read ${primaryTable}:`, err?.message || err);
   }
   if (fallbackTable) {
     try {
-      return await fetchAllRows(() => supabase.from(fallbackTable).select(columns, { count: "exact" }));
+      return await fetchAllRows(() =>
+        supabase.from(fallbackTable).select(columns, { count: "exact" }).order(orderBy, { ascending: true })
+      );
     } catch (fbErr) {
       console.warn(`MIS Engine: fallback ${fallbackTable} failed:`, fbErr?.message || fbErr);
     }
+  }
+  if (primaryErr) {
+    throw new Error(`MIS_FETCH_ERROR: ${primaryTable} failed to load (${primaryErr?.message || primaryErr})`);
   }
   return [];
 }
@@ -281,8 +290,8 @@ async function buildChecklistAndAssignedWork(includeApprovalStage) {
     await Promise.allSettled([
       fetchTasksSafe("checklist"),
       fetchTasksSafe("delegation"),
-      fetchTasksSafe("maintenance_tasks", "maintenance"),
-      fetchTasksSafe("repair_tasks", "repair"),
+      fetchTasksSafe("maintenance_tasks", "maintenance", "*", "id"),
+      fetchTasksSafe("repair_tasks", "repair", "*", "id"),
       fetchTasksSafe("ea_tasks"),
       includeApprovalStage
         ? fetchChecklistPending({ scope: "all", username: "", role: "admin" })
@@ -1264,7 +1273,7 @@ async function buildDocsWork() {
  * Only fetches stage-based systems that at least one user in `users` has switched `.mis` on.
  */
 const misWorkCache = new Map(); // key -> { ts, promise, data }
-const MIS_WORK_CACHE_TTL_MS = 300_000;
+const MIS_WORK_CACHE_TTL_MS = 60_000;
 const _workIndexCache = new WeakMap();
 
 function getWorkIndex(allItems) {
@@ -1333,6 +1342,11 @@ export async function fetchAllMisWorkItems(users = []) {
   ];
 
   const promise = Promise.allSettled(tasks).then((results) => {
+    const rejected = results.find((r) => r.status === "rejected");
+    if (rejected) {
+      misWorkCache.delete(cacheKey);
+      throw rejected.reason || new Error("MIS_FETCH_ERROR: One or more MIS builders failed");
+    }
     const flat = results.flatMap((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
     misWorkCache.set(cacheKey, { ts: Date.now(), data: flat, promise: null });
     return flat;

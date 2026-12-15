@@ -192,9 +192,12 @@ export default function MisDashboardPage() {
   );
 
   // Main Dashboard Data Fetch
+  const [loadError, setLoadError] = useState(null);
+
   const loadDashboard = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const data = await fetchLiveMisDashboardData({
         startDate,
         endDate,
@@ -226,6 +229,7 @@ export default function MisDashboardPage() {
       setCheckedUsers({});
     } catch (err) {
       console.error("Failed to load MIS dashboard:", err);
+      setLoadError(err?.message || "Checklist data failed to load, numbers are incomplete.");
       showToast?.("Error fetching MIS dashboard data", "error");
     } finally {
       setLoading(false);
@@ -483,6 +487,20 @@ export default function MisDashboardPage() {
 
   return (
     <div className="min-h-screen bg-slate-50/70 dark:bg-slate-950 p-4 md:p-6 lg:p-8 space-y-6">
+      {loadError && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700/60 dark:bg-amber-950/50 dark:text-amber-200">
+          <span>
+            Checklist data failed to load, numbers are incomplete ({loadError})
+          </span>
+          <button
+            type="button"
+            onClick={loadDashboard}
+            className="shrink-0 rounded-lg bg-amber-600 px-3 py-1 text-xs font-semibold text-white hover:bg-amber-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {/* 1. Header Section */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>

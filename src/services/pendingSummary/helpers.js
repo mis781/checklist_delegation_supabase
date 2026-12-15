@@ -1,9 +1,21 @@
 // Shared helpers for the cross-system pending summary (PC Dashboard + sidebar badges)
 
 // Supabase caps a single select at the project's max-rows setting, so page through big tables
-export async function fetchAllRows(buildQuery, pageSize = 1000, concurrency = 6) {
-  const { data: firstPage, count, error } = await buildQuery().range(0, pageSize - 1);
-  if (error) throw error;
+async function runWithRetry(fn, retries = 2, backoffMs = 300) {
+  let lastErr;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    const res = await fn();
+    if (!res.error) return res;
+    lastErr = res.error;
+    if (attempt < retries) {
+      await new Promise((r) => setTimeout(r, backoffMs * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
+
+export async function fetchAllRows(buildQuery, pageSize = 1000, concurrency = 3) {
+  const { data: firstPage, count } = await runWithRetry(() => buildQuery().range(0, pageSize - 1));
   const rows = [...(firstPage || [])];
   if (!firstPage || firstPage.length < pageSize) return rows;
 
@@ -15,10 +27,9 @@ export async function fetchAllRows(buildQuery, pageSize = 1000, concurrency = 6)
     for (let i = 0; i < offsets.length; i += concurrency) {
       const batch = offsets.slice(i, i + concurrency);
       const results = await Promise.all(
-        batch.map((from) => buildQuery().range(from, from + pageSize - 1))
+        batch.map((from) => runWithRetry(() => buildQuery().range(from, from + pageSize - 1)))
       );
       for (const res of results) {
-        if (res.error) throw res.error;
         if (res.data?.length) rows.push(...res.data);
       }
     }
@@ -26,8 +37,7 @@ export async function fetchAllRows(buildQuery, pageSize = 1000, concurrency = 6)
   }
 
   for (let from = pageSize; ; from += pageSize) {
-    const { data, error: pageErr } = await buildQuery().range(from, from + pageSize - 1);
-    if (pageErr) throw pageErr;
+    const { data } = await runWithRetry(() => buildQuery().range(from, from + pageSize - 1));
     rows.push(...(data || []));
     if (!data || data.length < pageSize) break;
   }

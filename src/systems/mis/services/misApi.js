@@ -75,7 +75,7 @@ export async function fetchMisUsers() {
     return _misUsersCache.data;
   }
   try {
-    const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("mis_users_cache_v1") : null;
+    const raw = typeof sessionStorage !== "undefined" ? sessionStorage.getItem("mis_users_cache_v2") : null;
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed?.ts && Date.now() - parsed.ts < MIS_USERS_CACHE_TTL_MS && Array.isArray(parsed.data)) {
@@ -92,7 +92,7 @@ export async function fetchMisUsers() {
     try {
       const { data, error } = await supabase
         .from("users")
-        .select("id,user_name,email_id,role,department,division,page_access,status,employee_id")
+        .select('id,user_name,email_id,role,department,division,page_access,status,employee_id,"Designation",profile_image,reported_by,number,location')
         .not("user_name", "is", null)
         .neq("user_name", "");
 
@@ -125,7 +125,7 @@ export async function fetchMisUsers() {
       _misUsersCache = { ts: Date.now(), data: sorted };
       try {
         if (typeof sessionStorage !== "undefined") {
-          sessionStorage.setItem("mis_users_cache_v1", JSON.stringify(_misUsersCache));
+          sessionStorage.setItem("mis_users_cache_v2", JSON.stringify(_misUsersCache));
         }
       } catch {
         // ignore storage errors
