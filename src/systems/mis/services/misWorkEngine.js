@@ -1303,6 +1303,51 @@ function getWorkIndex(allItems) {
   return idx;
 }
 
+export async function fetchStageOnlyMisWorkItems(users = []) {
+  const activePrefixes = new Set();
+  users.forEach((u) => {
+    const profile = getUserMisProfile(u);
+    profile.misSections.forEach((sec) => {
+      if (sec.startsWith("purchase_return_")) activePrefixes.add("purchaseReturn");
+      else if (sec.startsWith("purchase_")) activePrefixes.add("purchase");
+      else if (sec.startsWith("o2d_")) activePrefixes.add("o2d");
+      else if (sec.startsWith("inventory_")) activePrefixes.add("inventory");
+      else if (sec.startsWith("order_return_")) activePrefixes.add("orderReturn");
+      else if (sec.startsWith("leads_")) activePrefixes.add("leads");
+      else if (sec.startsWith("docs_")) activePrefixes.add("docs");
+    });
+  });
+
+  const cacheKey = "stage|" + (Array.from(activePrefixes).sort().join("|") || "none");
+  const cached = misWorkCache.get(cacheKey);
+  if (cached) {
+    if (cached.data && Date.now() - cached.ts < MIS_WORK_CACHE_TTL_MS) return cached.data;
+    if (cached.promise) return cached.promise;
+  }
+
+  const tasks = [
+    activePrefixes.has("purchase") ? buildPurchaseWork() : Promise.resolve([]),
+    activePrefixes.has("o2d") ? buildO2DWork() : Promise.resolve([]),
+    activePrefixes.has("inventory") ? buildInventoryWork() : Promise.resolve([]),
+    activePrefixes.has("purchaseReturn") ? buildPurchaseReturnWork() : Promise.resolve([]),
+    activePrefixes.has("orderReturn") ? buildOrderReturnWork() : Promise.resolve([]),
+    activePrefixes.has("leads") ? buildLeadsWork() : Promise.resolve([]),
+    activePrefixes.has("docs") ? buildDocsWork() : Promise.resolve([]),
+  ];
+
+  const promise = Promise.allSettled(tasks).then((results) => {
+    const flat = results.flatMap((r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []));
+    misWorkCache.set(cacheKey, { ts: Date.now(), data: flat, promise: null });
+    return flat;
+  }).catch((err) => {
+    misWorkCache.delete(cacheKey);
+    throw err;
+  });
+
+  misWorkCache.set(cacheKey, { ts: Date.now(), data: null, promise });
+  return promise;
+}
+
 export async function fetchAllMisWorkItems(users = []) {
   const activePrefixes = new Set();
   users.forEach((u) => {

@@ -7,6 +7,7 @@ import {
   endOfDayMs,
   formatLocalDateYmd,
   fetchAllMisWorkItems,
+  fetchStageOnlyMisWorkItems,
   countWorkForUser,
   getUserMisProfile,
 } from "./misWorkEngine";
@@ -968,10 +969,38 @@ export async function fetchLiveMisDashboardData({
     const endMs = endOfDayMs(endDate) ?? endOfDayMs(new Date());
     const nowMs = Date.now();
 
+    const fastMode =
+      typeof localStorage !== "undefined" &&
+      localStorage.getItem("mis_fast_mode") === "true";
+    const compareMode =
+      typeof window !== "undefined" &&
+      window.location?.search?.includes("misCompare=1");
+
     const [allWorkItems, allCommitments] = await Promise.all([
-      fetchAllMisWorkItems(scopedUsers),
+      fastMode && !compareMode
+        ? fetchStageOnlyMisWorkItems(scopedUsers)
+        : fetchAllMisWorkItems(scopedUsers),
       fetchCommitmentHistory({ periodType: effectivePeriodType }),
     ]);
+
+    let rpcStatsByOwner = null;
+    if (fastMode || compareMode) {
+      const prev = getPreviousPeriodRange(startDate, endDate, effectivePeriodType);
+      const { data: rpcRows, error: rpcErr } = await supabase.rpc("mis_dashboard_stats", {
+        p_start: startDate,
+        p_end: endDate,
+        p_prev_start: prev.startDate,
+        p_prev_end: prev.endDate,
+      });
+      if (!rpcErr && Array.isArray(rpcRows)) {
+        rpcStatsByOwner = new Map();
+        rpcRows.forEach((r) => {
+          const k = String(r.owner_lower || "").trim().toLowerCase();
+          if (!rpcStatsByOwner.has(k)) rpcStatsByOwner.set(k, []);
+          rpcStatsByOwner.get(k).push(r);
+        });
+      }
+    }
 
     // Latest commitment of the same period kind strictly BEFORE or matching current window
     const lastCommitmentByUser = new Map();
