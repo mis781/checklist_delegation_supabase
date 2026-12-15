@@ -285,11 +285,11 @@ function isTaskCompletedRow(t) {
   return t.admin_done === true;
 }
 
-async function buildChecklistAndAssignedWork(includeApprovalStage) {
+async function buildChecklistAndAssignedWork(includeApprovalStage, skipChecklistDelegation = false) {
   const [clRows, delRows, mtRows, rpRows, eaRows, approvalPendingRes, delDoneRes] =
     await Promise.allSettled([
-      fetchTasksSafe("checklist"),
-      fetchTasksSafe("delegation"),
+      skipChecklistDelegation ? Promise.resolve([]) : fetchTasksSafe("checklist"),
+      skipChecklistDelegation ? Promise.resolve([]) : fetchTasksSafe("delegation"),
       fetchTasksSafe("maintenance_tasks", "maintenance", "*", "id"),
       fetchTasksSafe("repair_tasks", "repair", "*", "id"),
       fetchTasksSafe("ea_tasks"),
@@ -1315,6 +1315,7 @@ export async function fetchStageOnlyMisWorkItems(users = []) {
       else if (sec.startsWith("order_return_")) activePrefixes.add("orderReturn");
       else if (sec.startsWith("leads_")) activePrefixes.add("leads");
       else if (sec.startsWith("docs_")) activePrefixes.add("docs");
+      else if (sec === "checklist_approval") activePrefixes.add("checklist_approval");
     });
   });
 
@@ -1333,6 +1334,8 @@ export async function fetchStageOnlyMisWorkItems(users = []) {
     activePrefixes.has("orderReturn") ? buildOrderReturnWork() : Promise.resolve([]),
     activePrefixes.has("leads") ? buildLeadsWork() : Promise.resolve([]),
     activePrefixes.has("docs") ? buildDocsWork() : Promise.resolve([]),
+    // RPC covers checklist+delegation only; maintenance/repair/EA/approval stay client-side (small tables)
+    buildChecklistAndAssignedWork(activePrefixes.has("checklist_approval"), true),
   ];
 
   const promise = Promise.allSettled(tasks).then((results) => {
