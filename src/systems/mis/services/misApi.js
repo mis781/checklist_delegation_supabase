@@ -1040,6 +1040,27 @@ export async function fetchLiveMisDashboardData({
         nowMs,
       });
 
+      if (fastMode && !compareMode && rpcStatsByOwner) {
+        const rpcList = rpcStatsByOwner.get(uLower) || [];
+        for (const r of rpcList) {
+          const t = Number(r.target || 0);
+          const d = Number(r.done || 0);
+          const l = Number(r.late || 0);
+          const p = Number(r.pending || 0);
+          const ap = Number(r.all_pending || 0);
+          stats.target += t;
+          stats.actualWorkDone += d;
+          stats.late += l;
+          stats.pending += p;
+          stats.allPending += ap;
+        }
+        stats.percentDone = stats.target > 0 ? Math.round((stats.actualWorkDone / stats.target) * 100) : null;
+        stats.percentNotDone = stats.target > 0 ? Math.round(((stats.target - stats.actualWorkDone) / stats.target) * 100) : 0;
+        stats.percentLateOfDone = stats.actualWorkDone > 0 ? Math.round((stats.late / stats.actualWorkDone) * 100) : 0;
+        stats.percentDoneOnTime = stats.actualWorkDone > 0 ? Math.round(((stats.actualWorkDone - stats.late) / stats.actualWorkDone) * 100) : null;
+        stats.score = stats.target > 0 ? Math.round((stats.actualWorkDone / stats.target) * 100) : 0;
+      }
+
       const lastC = lastCommitmentByUser.get(uLower);
       const currC = currentCommitmentByUser.get(uLower);
 
