@@ -101,6 +101,10 @@ export default function PurchaseDashboardView({ onNavigateStage }) {
     setReceivedPage(1);
   }, [searchTerm, selectedParty, selectedMaterial, selectedDivision, dateFrom, dateTo]);
 
+
+
+  const allowedDivisions = useMemo(() => getUserAllowedDivisions(), []);
+
   // Fetch Division Master records from divisions table
   useEffect(() => {
     let isMounted = true;
@@ -153,7 +157,7 @@ export default function PurchaseDashboardView({ onNavigateStage }) {
     return [];
   }, [divisionOptions]);
 
-  const allowedDivisions = useMemo(() => getUserAllowedDivisions(), []);
+
 
   // Helper matcher to check if record location/warehouse matches selected division
   const isDivisionMatched = useCallback(
