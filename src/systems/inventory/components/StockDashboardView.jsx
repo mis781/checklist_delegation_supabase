@@ -404,6 +404,8 @@ export default function StockDashboardView({ activeUser }) {
 
   // Post Transaction Modal States
   const [isTxnModalOpen, setIsTxnModalOpen] = useState(false);
+  const [isPostingTxn, setIsPostingTxn] = useState(false);
+  const isPostingTxnRef = useRef(false);
   const [isRecycleModalOpen, setIsRecycleModalOpen] = useState(false);
   const [isTransferModalOpen, setIsTransferModalOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
@@ -847,7 +849,10 @@ export default function StockDashboardView({ activeUser }) {
 
   const handlePostTransaction = async (e) => {
     e.preventDefault();
-    if (!canWrite) return;
+    if (!canWrite || isPostingTxnRef.current) return;
+    isPostingTxnRef.current = true;
+    setIsPostingTxn(true);
+    try {
 
     if (!txnFormType) {
       alert("Please select a movement type.");
@@ -1273,6 +1278,10 @@ export default function StockDashboardView({ activeUser }) {
       }
     }
     setIsTxnModalOpen(false);
+    } finally {
+      isPostingTxnRef.current = false;
+      setIsPostingTxn(false);
+    }
   };
 
   // Material names list (Raw Material Catalog strictly from inventory_master_material / legacy tables)
@@ -5922,11 +5931,11 @@ export default function StockDashboardView({ activeUser }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={!canWrite}
+                  disabled={!canWrite || isPostingTxn}
                   title={!canWrite ? READ_ONLY_TOOLTIP : undefined}
                   className="px-5 py-2 text-sm font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  Post Transaction
+                  {isPostingTxn ? "Posting..." : "Post Transaction"}
                 </button>
               </div>
             </form>
