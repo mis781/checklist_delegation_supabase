@@ -9,6 +9,9 @@ export default defineConfig({
     tailwindcss(),
   ],
   base: "/", // Changed from "./" to "/"
+  esbuild: {
+    pure: ["console.log"],
+  },
   build: {
     outDir: "dist",
     rollupOptions: {
