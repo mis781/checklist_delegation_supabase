@@ -1137,6 +1137,13 @@ export const updateTransactionApi = async (transactionData, currentUser = 'Admin
 
 export const deleteTransactionApi = async (id, currentUser = 'Admin') => {
   try {
+    // Fetch the transaction first so we can clean up linked RM OUT rows if this is a Job Card
+    const { data: txn } = await supabase
+      .from('inventory_transactions')
+      .select('id, date, firm, user_name, type, is_job_card, job_card_id, created_at')
+      .eq('id', id)
+      .maybeSingle();
+
     // Delete any correlated job card batches first if present
     await supabase.from('inventory_job_card_batches').delete().eq('transaction_id', id);
 
@@ -1146,6 +1153,64 @@ export const deleteTransactionApi = async (id, currentUser = 'Admin') => {
       .eq('id', id);
 
     if (error) throw new Error(error.message);
+
+    // If a Job Card (FG) entry was deleted, clean up its linked RM OUT rows
+    // once no other FG Job Card rows remain for that same job card batch.
+    if (txn?.is_job_card && txn?.type === 'Job Card') {
+      if (txn.job_card_id) {
+        const { data: remainingFg } = await supabase
+          .from('inventory_transactions')
+          .select('id')
+          .eq('job_card_id', txn.job_card_id)
+          .eq('type', 'Job Card')
+          .limit(1);
+
+        if (!remainingFg || remainingFg.length === 0) {
+          await supabase
+            .from('inventory_transactions')
+            .delete()
+            .eq('job_card_id', txn.job_card_id)
+            .eq('is_job_card', true)
+            .eq('type', 'OUT');
+        }
+      } else if (txn.created_at) {
+        const createdMs = new Date(txn.created_at).getTime();
+        const windowStart = new Date(createdMs - 5 * 60 * 1000).toISOString();
+        const windowEnd = new Date(createdMs + 5 * 60 * 1000).toISOString();
+
+        let fgQuery = supabase
+          .from('inventory_transactions')
+          .select('id')
+          .eq('date', txn.date)
+          .eq('is_job_card', true)
+          .eq('type', 'Job Card')
+          .gte('created_at', windowStart)
+          .lte('created_at', windowEnd)
+          .limit(1);
+
+        if (txn.firm) fgQuery = fgQuery.eq('firm', txn.firm);
+        if (txn.user_name) fgQuery = fgQuery.eq('user_name', txn.user_name);
+
+        const { data: remainingFg } = await fgQuery;
+
+        if (!remainingFg || remainingFg.length === 0) {
+          let rmQuery = supabase
+            .from('inventory_transactions')
+            .delete()
+            .eq('date', txn.date)
+            .eq('is_job_card', true)
+            .eq('type', 'OUT')
+            .eq('material_type', 'RM')
+            .gte('created_at', windowStart)
+            .lte('created_at', windowEnd);
+
+          if (txn.firm) rmQuery = rmQuery.eq('firm', txn.firm);
+          if (txn.user_name) rmQuery = rmQuery.eq('user_name', txn.user_name);
+
+          await rmQuery;
+        }
+      }
+    }
 
     await writeAudit('Transaction deleted', currentUser, `Transaction ${id} removed.`);
     return await fetchInventoryDataApi();
