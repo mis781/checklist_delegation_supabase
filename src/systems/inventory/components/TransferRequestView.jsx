@@ -12,6 +12,8 @@ import {
   FileText,
   Boxes,
   ChevronDown,
+  Plus,
+  Trash2,
 } from "lucide-react";
 import { submitTransfer } from "../../../redux/slice/transferSlice";
 import { useMagicToast } from "../../../context/MagicToastContext";
@@ -310,6 +312,7 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
   });
 
   const [formErrors, setFormErrors] = useState({});
+  const [extraSkus, setExtraSkus] = useState([]);
 
   // Formatted SKU options for SearchableSelect (all materials searchable, prioritized by selected division)
   const skuSelectOptions = useMemo(() => {
@@ -349,19 +352,17 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
     }));
   }, [normalizedDivisions, formData.fromDivision]);
 
-  // Selected Material Object
-  const selectedMaterial = useMemo(() => {
-    if (!formData.skuCode) return null;
-    return materials.find((m) => m.sku === formData.skuCode);
-  }, [materials, formData.skuCode]);
+  const getMaterialBySku = (skuCode) => {
+    if (!skuCode) return null;
+    return materials.find((m) => m.sku === skuCode) || null;
+  };
 
-  // Calculate available quantity for selected SKU in From Division
-  const calculatedAvailableQty = useMemo(() => {
-    if (!selectedMaterial) return 0;
+  const getAvailableQtyForMaterial = (material) => {
+    if (!material) return 0;
 
-    let qty = Number(selectedMaterial.opening) || 0;
+    let qty = Number(material.opening) || 0;
     transactions.forEach((t) => {
-      if (t.sku === selectedMaterial.sku) {
+      if (t.sku === material.sku) {
         if (t.type === "IN") {
           qty += Number(t.qty) || 0;
         } else if (t.type === "OUT") {
@@ -370,9 +371,8 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
       }
     });
 
-    // Account for Approved internal transfers for selected SKU & division
     transfers.forEach((trf) => {
-      if (trf.status === "Approved" && trf.skuCode === selectedMaterial.sku) {
+      if (trf.status === "Approved" && trf.skuCode === material.sku) {
         if (formData.fromDivision && trf.fromDivision === formData.fromDivision) {
           qty -= Number(trf.quantity) || 0;
         }
@@ -383,7 +383,19 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
     });
 
     return Math.max(0, qty);
-  }, [selectedMaterial, transactions, transfers, formData.fromDivision]);
+  };
+
+  // Selected Material Object
+  const selectedMaterial = useMemo(
+    () => getMaterialBySku(formData.skuCode),
+    [materials, formData.skuCode]
+  );
+
+  // Calculate available quantity for selected SKU in From Division
+  const calculatedAvailableQty = useMemo(
+    () => getAvailableQtyForMaterial(selectedMaterial),
+    [selectedMaterial, transactions, transfers, formData.fromDivision]
+  );
 
   // Handle Form Change
   const handleInputChange = (field, value, extraOpt) => {
@@ -430,29 +442,76 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
     }
     if (!formData.transferDate) errors.transferDate = "Transfer Date is required";
 
-    if (Object.keys(errors).length > 0) {
-      setFormErrors(errors);
+    const extraErrors = {};
+    extraSkus.forEach((row) => {
+      const mat = getMaterialBySku(row.skuCode);
+      const avail = getAvailableQtyForMaterial(mat);
+      if (!row.skuCode) {
+        extraErrors[`extra_sku_${row.id}`] = "SKU Code is required";
+      }
+      if (!row.quantity || Number(row.quantity) < 1) {
+        extraErrors[`extra_qty_${row.id}`] = "Minimum quantity is 1";
+      } else if (Number(row.quantity) > avail) {
+        extraErrors[`extra_qty_${row.id}`] = `Maximum available quantity is ${avail}`;
+      }
+    });
+
+    if (Object.keys(errors).length > 0 || Object.keys(extraErrors).length > 0) {
+      setFormErrors({ ...errors, ...extraErrors });
       showToast("Please fix errors in the transfer form", "error");
       return;
     }
 
-    const payload = {
-      fromDivision: formData.fromDivision,
-      toDivision: formData.toDivision,
-      skuCode: formData.skuCode,
-      skuName: selectedMaterial?.name || "Material Item",
-      unit: selectedMaterial?.unit || "PCS",
-      quantity: Number(formData.quantity),
-      availableQty: calculatedAvailableQty,
-      transferDate: formData.transferDate,
-      operatorName: currentUserName,
-      remarks: formData.remarks,
-    };
+    const itemsToSubmit = [
+      {
+        skuCode: formData.skuCode,
+        skuName: selectedMaterial?.name || "Material Item",
+        unit: selectedMaterial?.unit || "PCS",
+        quantity: Number(formData.quantity),
+        availableQty: calculatedAvailableQty,
+      },
+      ...extraSkus.map((row) => {
+        const mat = getMaterialBySku(row.skuCode);
+        return {
+          skuCode: row.skuCode,
+          skuName: mat?.name || "Material Item",
+          unit: mat?.unit || "PCS",
+          quantity: Number(row.quantity),
+          availableQty: getAvailableQtyForMaterial(mat),
+        };
+      }),
+    ];
 
-    const actionResult = await dispatch(submitTransfer(payload));
+    let allOk = true;
+    let lastError = null;
+    for (const item of itemsToSubmit) {
+      const payload = {
+        fromDivision: formData.fromDivision,
+        toDivision: formData.toDivision,
+        skuCode: item.skuCode,
+        skuName: item.skuName,
+        unit: item.unit,
+        quantity: item.quantity,
+        availableQty: item.availableQty,
+        transferDate: formData.transferDate,
+        operatorName: currentUserName,
+        remarks: formData.remarks,
+      };
+      const actionResult = await dispatch(submitTransfer(payload));
+      if (!submitTransfer.fulfilled.match(actionResult)) {
+        allOk = false;
+        lastError = actionResult.payload || "Failed to submit transfer request";
+        break;
+      }
+    }
 
-    if (submitTransfer.fulfilled.match(actionResult)) {
-      showToast("Material transfer request submitted successfully!", "success");
+    if (allOk) {
+      showToast(
+        itemsToSubmit.length > 1
+          ? `${itemsToSubmit.length} material transfer requests submitted successfully!`
+          : "Material transfer request submitted successfully!",
+        "success"
+      );
 
       setFormData({
         fromDivision: "",
@@ -463,13 +522,14 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
         operatorName: currentUserName,
         remarks: "",
       });
+      setExtraSkus([]);
       setFormErrors({});
 
       if (onNavigate) {
         onNavigate("transfer-approval");
       }
     } else {
-      showToast(actionResult.payload || "Failed to submit transfer request", "error");
+      showToast(lastError, "error");
     }
   };
 
@@ -575,17 +635,128 @@ export default function TransferRequestView({ activeUser, onNavigate }) {
               <input
                 type="number"
                 min={1}
-                max={selectedMaterial ? calculatedAvailableQty : 99999}
+                max={selectedMaterial && calculatedAvailableQty > 0 ? calculatedAvailableQty : undefined}
                 value={formData.quantity}
                 onChange={(e) => handleInputChange("quantity", e.target.value)}
                 placeholder="Enter quantity"
                 className={`w-full px-3.5 py-2.5 bg-gray-50 dark:bg-slate-950 border ${formErrors.quantity ? "border-rose-500" : "border-gray-200 dark:border-slate-800"
                   } rounded-xl text-xs font-semibold text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none`}
               />
-              {formErrors.quantity && (
+              {formErrors.quantity ? (
                 <p className="text-[11px] font-bold text-rose-500">{formErrors.quantity}</p>
-              )}
+              ) : selectedMaterial && calculatedAvailableQty <= 0 ? (
+                <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                  No stock available for transfer in this division.
+                </p>
+              ) : null}
             </div>
+          </div>
+
+          {/* Additional SKUs */}
+          {extraSkus.length > 0 && (
+            <div className="space-y-3">
+              {extraSkus.map((row, idx) => {
+                const rowMat = getMaterialBySku(row.skuCode);
+                const rowAvail = getAvailableQtyForMaterial(rowMat);
+                const skuErr = formErrors[`extra_sku_${row.id}`];
+                const qtyErr = formErrors[`extra_qty_${row.id}`];
+                return (
+                  <div
+                    key={row.id}
+                    className="grid grid-cols-1 md:grid-cols-2 gap-5 p-3.5 rounded-xl bg-gray-50/70 dark:bg-slate-900/50 border border-gray-200 dark:border-slate-800"
+                  >
+                    <div className="space-y-1.5">
+                      <label className="text-xs font-bold text-gray-700 dark:text-slate-300 flex items-center gap-1.5">
+                        <Boxes size={14} className="text-blue-500" />
+                        <span>SKU Code #{idx + 2}</span>
+                        <span className="text-rose-500">*</span>
+                      </label>
+                      <SearchableSelect
+                        value={row.skuCode}
+                        onChange={(val) => {
+                          setExtraSkus((prev) =>
+                            prev.map((r) => (r.id === row.id ? { ...r, skuCode: val } : r))
+                          );
+                        }}
+                        options={skuSelectOptions}
+                        placeholder={
+                          formData.fromDivision
+                            ? `Select or paste SKU from ${formData.fromDivision}...`
+                            : "Select or paste SKU Code..."
+                        }
+                        error={!!skuErr}
+                      />
+                      {skuErr && <p className="text-[11px] font-bold text-rose-500">{skuErr}</p>}
+                    </div>
+
+                    <div className="space-y-1.5">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-bold text-gray-700 dark:text-slate-300 flex items-center gap-1.5">
+                          <span>Quantity</span>
+                          <span className="text-rose-500">*</span>
+                        </label>
+                        <div className="flex items-center gap-2">
+                          {rowMat && (
+                            <span className="text-[11px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-md">
+                              Available: {rowAvail} {rowMat.unit || "PCS"}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExtraSkus((prev) => prev.filter((r) => r.id !== row.id))
+                            }
+                            className="p-1 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/40 rounded-lg transition-colors"
+                            title="Remove SKU"
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={rowMat && rowAvail > 0 ? rowAvail : undefined}
+                        value={row.quantity}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setExtraSkus((prev) =>
+                            prev.map((r) => (r.id === row.id ? { ...r, quantity: val } : r))
+                          );
+                        }}
+                        placeholder="Enter quantity"
+                        className={`w-full px-3.5 py-2.5 bg-white dark:bg-slate-950 border ${
+                          qtyErr ? "border-rose-500" : "border-gray-200 dark:border-slate-800"
+                        } rounded-xl text-xs font-semibold text-gray-900 dark:text-white focus:ring-2 focus:ring-blue-500 focus:outline-none`}
+                      />
+                      {qtyErr ? (
+                        <p className="text-[11px] font-bold text-rose-500">{qtyErr}</p>
+                      ) : rowMat && rowAvail <= 0 ? (
+                        <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
+                          No stock available for transfer in this division.
+                        </p>
+                      ) : null}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          <div>
+            <button
+              type="button"
+              onClick={() =>
+                setExtraSkus((prev) => [
+                  ...prev,
+                  { id: Date.now() + Math.random(), skuCode: "", quantity: 1 },
+                ])
+              }
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-950/80 border border-blue-200 dark:border-blue-800 rounded-xl transition-colors"
+            >
+              <Plus size={14} />
+              <span>Add SKU</span>
+            </button>
           </div>
 
           {/* Transfer Date and Operator Name */}
