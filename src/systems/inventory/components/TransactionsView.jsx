@@ -281,8 +281,8 @@ export default function TransactionsView({ activeUser }) {
   }, []);
 
   const getCategory = useCallback((item, mat) => {
-    if (item?.fgCategory && item.fgCategory !== '—' && item.fgCategory.trim()) return item.fgCategory;
     if (mat?.category && mat.category.trim()) return mat.category;
+    if (item?.fgCategory && item.fgCategory !== '—' && item.fgCategory.trim()) return item.fgCategory;
     const matType = getMaterialType(item, mat);
     return matType === 'FG' ? 'Finished Goods' : 'Raw Material';
   }, [getMaterialType]);

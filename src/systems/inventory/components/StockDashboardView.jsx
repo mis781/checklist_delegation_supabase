@@ -762,27 +762,30 @@ export default function StockDashboardView({ activeUser }) {
   // Derived closing stock per SKU (for OUT warning in transaction modal)
   const currentClosingStocks = useMemo(() => {
     const balances = {};
+    const normSku = (s) =>
+      (s || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
     materials.forEach((m) => {
-      balances[m.sku] = Number(m.opening) || 0;
+      const k = normSku(m.sku);
+      if (k) balances[k] = (balances[k] || 0) + (Number(m.opening) || 0);
     });
     transactions.forEach((t) => {
-      if (balances[t.sku] !== undefined) {
+      const k = normSku(t.sku);
+      if (k && balances[k] !== undefined) {
+        const tType = (t.type || "").trim().toUpperCase();
         const isAddition =
-          t.type === "IN" ||
-          (t.type || "").toUpperCase() === "IN" ||
-          t.type === "Job Card" ||
-          (t.type || "").toUpperCase() === "JOB CARD" ||
-          (t.isJobCard && (t.materialType === "FG" || (t.type || "").toUpperCase() !== "OUT"));
-        balances[t.sku] +=
+          tType === "IN" ||
+          tType === "JOB CARD" ||
+          (t.isJobCard && (t.materialType === "FG" || tType !== "OUT"));
+        balances[k] +=
           isAddition ? Number(t.qty) || 0 : -(Number(t.qty) || 0);
       }
     });
     (allTransfers || [])
       .filter((t) => t.status === "Approved")
       .forEach((trf) => {
-        const sku = trf.skuCode;
+        const sku = normSku(trf.skuCode);
         const qty = Number(trf.quantity) || 0;
-        const mat = materials.find((m) => m.sku === sku);
+        const mat = materials.find((m) => normSku(m.sku) === sku);
         if (!mat) return;
         if (mat.division === trf.fromDivision)
           balances[sku] = (balances[sku] || 0) - qty;
@@ -793,7 +796,7 @@ export default function StockDashboardView({ activeUser }) {
       (r) => (r.status || "").toLowerCase() === "completed",
     );
     materials.forEach((m) => {
-      const sku = m.sku;
+      const sku = normSku(m.sku);
       if (sku && balances[sku] !== undefined) {
         const { directRecycleQty, fgScrapWeightAdded, isScrap } =
           calculateMaterialRecycleImpact(m, completedRecycles, fgLookupMap);
@@ -963,7 +966,10 @@ export default function StockDashboardView({ activeUser }) {
 
       // Check balance for OUT (raw materials consumed)
       for (const item of validatedItems) {
-        const balance = currentClosingStocks[item.sku] || 0;
+        const balance =
+          currentClosingStocks[
+            (item.sku || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase()
+          ] || 0;
         if (item.qty > balance) {
           const proceed = window.confirm(
             `WARNING: Outward issue of raw material "${item.sku}" (${item.qty.toLocaleString()}) exceeds current closing stock of ${balance.toLocaleString()}.\n\nPost anyway?`,
@@ -1224,7 +1230,10 @@ export default function StockDashboardView({ activeUser }) {
 
       // Check stock balance for OUT
       for (const item of validatedOutItems) {
-        const balance = currentClosingStocks[item.sku] || 0;
+        const balance =
+          currentClosingStocks[
+            (item.sku || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase()
+          ] || 0;
         if (item.qty > balance) {
           const proceed = window.confirm(
             `WARNING: Outward issue of "${item.sku}" (${item.qty.toLocaleString()}) exceeds current closing stock of ${balance.toLocaleString()}.\n\nPost anyway?`,
@@ -2354,32 +2363,45 @@ export default function StockDashboardView({ activeUser }) {
       ? materials.filter((m) => isDivisionAllowed(m.division, allowedDivisions))
       : materials;
 
+    const normKeyPart = (val) =>
+      (val || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
     // Deduplicate by (sku, division) — keep first occurrence
     const seenSkuDiv = new Set();
     const accessibleMaterials = rawAccessible.filter((m) => {
-      const k = `${m.sku}__${m.division || ""}`;
+      const k = `${normKeyPart(m.sku)}__${normKeyPart(m.division)}`;
       if (seenSkuDiv.has(k)) return false;
       seenSkuDiv.add(k);
       return true;
     });
 
-    // ─── Step 1: Build per-(SKU, division) transaction totals ───────────────────
+    // ─── Step 1: Build per-(SKU, division) and per-SKU transaction totals ───────
     const txnBySkuDiv = {};
+    const txnBySkuOnly = {};
     accessibleMaterials.forEach((m) => {
-      const key = `${m.sku}__${m.division || ""}`;
+      const skuNorm = normKeyPart(m.sku);
+      const key = `${skuNorm}__${normKeyPart(m.division)}`;
       txnBySkuDiv[key] = { totalIn: 0, totalOut: 0 };
+      if (!txnBySkuOnly[skuNorm]) txnBySkuOnly[skuNorm] = { totalIn: 0, totalOut: 0 };
     });
 
     transactions.forEach((t) => {
       const qty = Number(t.qty) || 0;
-      const key = `${t.sku}__${t.firm || ""}`;
+      const skuNorm = normKeyPart(t.sku);
+      const key = `${skuNorm}__${normKeyPart(t.firm)}`;
       if (!txnBySkuDiv[key]) {
         txnBySkuDiv[key] = { totalIn: 0, totalOut: 0 };
       }
-      if (t.type === "IN" || t.type === "Job Card") {
+      if (!txnBySkuOnly[skuNorm]) {
+        txnBySkuOnly[skuNorm] = { totalIn: 0, totalOut: 0 };
+      }
+      const tType = (t.type || "").trim().toUpperCase();
+      if (tType === "IN" || tType === "JOB CARD" || (t.isJobCard && tType !== "OUT")) {
         txnBySkuDiv[key].totalIn += qty;
+        txnBySkuOnly[skuNorm].totalIn += qty;
       } else {
         txnBySkuDiv[key].totalOut += qty;
+        txnBySkuOnly[skuNorm].totalOut += qty;
       }
     });
 
@@ -2397,8 +2419,13 @@ export default function StockDashboardView({ activeUser }) {
 
     // ─── Step 3: Map material rows directly ─────────────────────────────────
     const rows = accessibleMaterials.map((m) => {
-      const key = `${m.sku}__${m.division || ""}`;
-      const skuTxn = txnBySkuDiv[key] || { totalIn: 0, totalOut: 0 };
+      const skuNorm = normKeyPart(m.sku);
+      const divNorm = normKeyPart(m.division);
+      const key = `${skuNorm}__${divNorm}`;
+      const skuTxn =
+        divNorm === "all" || !divNorm
+          ? txnBySkuOnly[skuNorm] || { totalIn: 0, totalOut: 0 }
+          : txnBySkuDiv[key] || { totalIn: 0, totalOut: 0 };
 
       const mDiv = (m.division || "").trim().toLowerCase();
       const mSku = (m.sku || "").trim().toLowerCase();
@@ -2539,10 +2566,12 @@ export default function StockDashboardView({ activeUser }) {
     }
 
     if (search) {
-      const q = search.toLowerCase();
+      const normSearch = (s) =>
+        (s || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+      const q = normSearch(search);
       rows = rows.filter(
         (r) =>
-          r.sku.toLowerCase().includes(q) || r.name.toLowerCase().includes(q),
+          normSearch(r.sku).includes(q) || normSearch(r.name).includes(q),
       );
     }
     if (materialTypeFilter) {
