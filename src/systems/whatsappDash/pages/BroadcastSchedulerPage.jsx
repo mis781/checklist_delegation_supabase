@@ -381,8 +381,6 @@ export default function BroadcastSchedulerPage() {
           setUnconvertedClients(leadsData.unconverted || []);
         }
         await loadSchedules();
-        // Auto-check and trigger due campaigns on page load
-        triggerRecurringCron().then(() => loadSchedules()).catch(() => {});
       } catch (err) {
         console.error("Failed to load initial data for Broadcast Scheduler:", err);
         showToast("Error loading templates or contacts", "error");
@@ -394,15 +392,15 @@ export default function BroadcastSchedulerPage() {
 
     loadTemplatesAndContacts();
 
-    // Auto background poll every 30 seconds to automatically trigger due broadcasts as time passes
+    // Refresh schedule statuses every 5 minutes (server pg_cron handles dispatching due broadcasts)
     const cronInterval = setInterval(() => {
-      triggerRecurringCron().then(() => loadSchedules()).catch(() => {});
-    }, 30000);
+      loadSchedules();
+    }, 300000);
 
     return () => clearInterval(cronInterval);
   }, [showToast]);
 
-  // Background auto-polling for pending templates: checks Meta every 30 seconds
+  // Background auto-polling for pending templates: checks Meta every 2 minutes
   // and updates the UI the moment Meta approves the template
   useEffect(() => {
     if (pendingTemplates.length === 0) return;
@@ -425,7 +423,7 @@ export default function BroadcastSchedulerPage() {
       } catch {
         // Background poll error silently ignored
       }
-    }, 30000);
+    }, 120000);
 
     return () => clearInterval(pollInterval);
   }, [pendingTemplates, showToast]);
