@@ -12,7 +12,6 @@ import {
   Search,
   Trophy,
   TrendingDown,
-  Activity,
   Sparkles,
   RefreshCw,
   Edit3,
@@ -456,16 +455,6 @@ export default function MisDashboardPage() {
   const isNeg = scoreMode === "negative";
   const periodLabelWord = effectivePeriodKind === "monthly" ? "MONTH" : "WEEK";
 
-  const getScoreBadge = (score) => {
-    if (score?.includes("Positive")) {
-      return "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800";
-    }
-    if (score?.includes("Average")) {
-      return "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800";
-    }
-    return "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/40 dark:text-rose-300 dark:border-rose-800";
-  };
-
   const renderPctCell = (posVal, negVal, positiveColorClass) => {
     if (posVal === null || posVal === undefined) {
       return <span className="text-slate-400">—</span>;
@@ -709,16 +698,8 @@ export default function MisDashboardPage() {
           </div>
         </div>
 
-        {/* Right: Overall Score & Refresh */}
+        {/* Right: Refresh */}
         <div className="flex items-center gap-2">
-          <div
-            className={`px-3 py-1 text-xs font-bold rounded-xl border flex items-center gap-1.5 ${getScoreBadge(
-              kpiCards.overallScore,
-            )}`}
-          >
-            <Activity className="w-3.5 h-3.5" />
-            <span>{kpiCards.overallScore}</span>
-          </div>
           <button
             type="button"
             onClick={loadDashboard}

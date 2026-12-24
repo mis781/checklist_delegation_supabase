@@ -12,13 +12,8 @@ import {
   AlertTriangle,
   BarChart3,
   Crown,
-  Camera,
-  RefreshCw,
 } from "lucide-react";
-import {
-  fetchPeriodSnapshots,
-  capturePeriodSnapshot,
-} from "../services/misApi";
+import { fetchPeriodSnapshots } from "../services/misApi";
 import { formatRangeDisplay } from "../constants/misDefaults";
 import { useMagicToast } from "../../../context/MagicToastContext";
 
@@ -72,7 +67,6 @@ export default function PerformanceHistoryModal({
   const [periodType, setPeriodType] = useState(initialPeriodType);
   const [snapshots, setSnapshots] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [capturing, setCapturing] = useState(false);
   const [periodIndex, setPeriodIndex] = useState(0);
   const [companyFilter, setCompanyFilter] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
@@ -207,23 +201,6 @@ export default function PerformanceHistoryModal({
     };
   }, [filteredRows]);
 
-  const handleCapturePrevious = async () => {
-    try {
-      setCapturing(true);
-      const res = await capturePeriodSnapshot({ periodType });
-      showToast?.(
-        `Captured ${periodType} snapshot (${formatRangeDisplay(res.range.startDate, res.range.endDate)}) for ${res.count} people`,
-        "success",
-      );
-      await loadSnapshots(periodType);
-    } catch (err) {
-      console.error("Capture snapshot failed:", err);
-      showToast?.("Failed to capture period snapshot", "error");
-    } finally {
-      setCapturing(false);
-    }
-  };
-
   if (!isOpen) return null;
 
   const periodLabel = currentPeriod
@@ -336,28 +313,6 @@ export default function PerformanceHistoryModal({
               />
             </div>
           </div>
-
-          <div className="flex items-center gap-2">
-            <span className="px-2.5 py-1 rounded-full bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
-              Saved snapshot - never changes
-            </span>
-            {canManage && (
-              <button
-                type="button"
-                disabled={capturing}
-                onClick={handleCapturePrevious}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white text-xs font-bold transition-all cursor-pointer"
-                title={`Capture last closed ${periodType} snapshot`}
-              >
-                {capturing ? (
-                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                ) : (
-                  <Camera className="w-3.5 h-3.5" />
-                )}
-                {capturing ? "Capturing..." : "Capture"}
-              </button>
-            )}
-          </div>
         </div>
 
         {/* Body */}
@@ -369,7 +324,6 @@ export default function PerformanceHistoryModal({
           ) : periodKeys.length === 0 ? (
             <div className="py-16 text-center text-sm text-slate-400">
               No {periodType} snapshots saved yet.
-              {canManage ? ' Click "Capture" above to save the last closed period.' : ""}
             </div>
           ) : (
             <>
