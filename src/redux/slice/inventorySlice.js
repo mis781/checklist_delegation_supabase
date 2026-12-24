@@ -10,6 +10,7 @@ import {
   deleteTransactionApi,
   bulkDeleteTransactionsApi,
   updateJobCardBatchApi,
+  addJobCardBatchApi,
   createIndentsApi,
   updateIndentStatusApi,
   saveSettingsApi,
@@ -120,6 +121,15 @@ export const updateJobCardBatch = createAsyncThunk(
   'inventory/updateJobCardBatch',
   async ({ batchId, fields, currentUser }, thunkAPI) => {
     const response = await updateJobCardBatchApi(batchId, fields, currentUser);
+    if (response.error) return thunkAPI.rejectWithValue(response.error);
+    return response.data;
+  }
+);
+
+export const addJobCardBatch = createAsyncThunk(
+  'inventory/addJobCardBatch',
+  async ({ transactionId, fields, currentUser }, thunkAPI) => {
+    const response = await addJobCardBatchApi(transactionId, fields, currentUser);
     if (response.error) return thunkAPI.rejectWithValue(response.error);
     return response.data;
   }
@@ -310,6 +320,7 @@ const inventorySlice = createSlice({
       .addCase(bulkDeleteTransactions.pending, handlePending)
       .addCase(bulkDeleteTransactions.fulfilled, handleFulfilled)
       .addCase(updateJobCardBatch.fulfilled, handleFulfilled)
+      .addCase(addJobCardBatch.fulfilled, handleFulfilled)
       .addCase(bulkDeleteTransactions.rejected, handleRejected)
       // Create indents
       .addCase(createIndents.pending, handlePending)

@@ -18,6 +18,8 @@ import {
   Trash2,
   ChevronDown,
   ChevronRight,
+  Plus,
+  Check,
 } from 'lucide-react';
 import Papa from 'papaparse';
 import {
@@ -35,6 +37,7 @@ import {
   deleteTransaction,
   bulkDeleteTransactions,
   updateJobCardBatch,
+  addJobCardBatch,
 } from '../../../redux/slice/inventorySlice';
 import { useMagicToast } from '../../../context/MagicToastContext';
 import { formatDateTime } from '../../purchase/utils/dateUtils';
@@ -126,6 +129,8 @@ export default function TransactionsView({ activeUser }) {
   const [editingTxn, setEditingTxn] = useState(null);
   const [editingBatch, setEditingBatch] = useState(null); // { id, sku, materialName, batchQty, numBatches, remainingBatches, remainingMaterial }
   const [savingBatchId, setSavingBatchId] = useState(null);
+  const [addingBatch, setAddingBatch] = useState(null); // { txnId, sku, materialName, batchQty, numBatches, remainingBatches, remainingMaterial, unit, date, firm, ref, user }
+  const [savingNewBatch, setSavingNewBatch] = useState(false);
   const [isBulkDeleting, setIsBulkDeleting] = useState(false);
   const [editFormData, setEditFormData] = useState({
     id: '',
@@ -1127,11 +1132,39 @@ export default function TransactionsView({ activeUser }) {
                   <Boxes size={14} className="text-amber-600 dark:text-amber-400" />
                   <span>{batches.length} Raw Material{batches.length === 1 ? '' : 's'} Consumed (Total: {totalQty.toLocaleString()})</span>
                 </span>
+                {canWrite && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const defaultNumBatches = batches[0]?.numBatches ?? '';
+                      setEditingBatch(null);
+                      setAddingBatch({
+                        txnId: row.id,
+                        sku: '',
+                        materialName: '',
+                        batchQty: '',
+                        numBatches: defaultNumBatches,
+                        remainingBatches: '',
+                        remainingMaterial: '',
+                        unit: 'NOS',
+                        date: row.date,
+                        firm: row.firm,
+                        ref: row.ref || row.id,
+                        user: row.user,
+                      });
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors cursor-pointer"
+                    title="Add missed raw material to this Job Card"
+                  >
+                    <Plus size={14} />
+                    <span>Add Material</span>
+                  </button>
+                )}
               </div>
             </div>
 
             {/* Tabular List of Raw Materials Consumed */}
-            {batches.length === 0 ? (
+            {batches.length === 0 && addingBatch?.txnId !== row.id ? (
               <div className="text-center py-5 text-xs text-gray-400 dark:text-slate-500 font-medium">
                 No individual raw material batch allocations recorded for this Job Card.
               </div>
@@ -1322,6 +1355,125 @@ export default function TransactionsView({ activeUser }) {
                         </tr>
                       );
                     })}
+                    {addingBatch?.txnId === row.id && (() => {
+                      const addNumB = Number(addingBatch.numBatches) > 0 ? Number(addingBatch.numBatches) : 1;
+                      const addConsumedDisplay = ((Number(addingBatch.batchQty) || 0) * addNumB).toLocaleString();
+                      return (
+                        <tr className="bg-emerald-50/70 dark:bg-emerald-950/30 border-t-2 border-emerald-200 dark:border-emerald-800">
+                          <td className="px-3.5 py-2 text-center text-emerald-600 font-mono font-bold">+</td>
+                          <td className="px-3.5 py-2 text-center">
+                            <div className="flex items-center justify-center gap-1">
+                              <button
+                                type="button"
+                                disabled={savingNewBatch}
+                                onClick={async () => {
+                                  if (!addingBatch.sku) {
+                                    showToast('Please select a Raw Material SKU', 'error');
+                                    return;
+                                  }
+                                  if (!addingBatch.batchQty || Number(addingBatch.batchQty) <= 0) {
+                                    showToast('Please enter a valid Batch Qty', 'error');
+                                    return;
+                                  }
+                                  setSavingNewBatch(true);
+                                  try {
+                                    await dispatch(addJobCardBatch({
+                                      transactionId: row.id,
+                                      fields: {
+                                        ...addingBatch,
+                                        batchNumber: batches[0]?.batchNumber || 1,
+                                      },
+                                      currentUser: activeUser?.name || 'Admin',
+                                    })).unwrap();
+                                    showToast('Raw material added to Job Card', 'success');
+                                    setAddingBatch(null);
+                                  } catch (err) {
+                                    showToast(err || 'Failed to add raw material', 'error');
+                                  } finally {
+                                    setSavingNewBatch(false);
+                                  }
+                                }}
+                                className="p-1 text-emerald-600 hover:text-emerald-800 bg-emerald-100 hover:bg-emerald-200 dark:bg-emerald-900/40 rounded-md cursor-pointer transition-colors"
+                                title="Save new material"
+                              >
+                                {savingNewBatch ? <span className="text-[10px] font-bold">...</span> : <Check size={13} />}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingNewBatch}
+                                onClick={() => setAddingBatch(null)}
+                                className="p-1 text-gray-400 hover:text-gray-600 bg-gray-100 hover:bg-gray-200 dark:bg-slate-800 rounded-md cursor-pointer transition-colors"
+                                title="Cancel"
+                              >
+                                <X size={13} />
+                              </button>
+                            </div>
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <BatchSkuSelect
+                              value={addingBatch.sku}
+                              materials={materials}
+                              onChange={(sku, mat) => setAddingBatch((p) => ({
+                                ...p,
+                                sku,
+                                materialName: mat?.name || p.materialName || sku,
+                                unit: mat?.unit || 'NOS',
+                              }))}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              className="w-full px-2 py-1 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-gray-800 dark:text-slate-200 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              placeholder="Sub category / name"
+                              value={addingBatch.materialName}
+                              onChange={(e) => setAddingBatch((p) => ({ ...p, materialName: e.target.value }))}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number" min="0" step="any"
+                              placeholder="0"
+                              className="w-20 px-2 py-1 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-center font-bold text-indigo-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              value={addingBatch.batchQty}
+                              onChange={(e) => setAddingBatch((p) => ({ ...p, batchQty: e.target.value }))}
+                            />
+                          </td>
+                          <td className="px-3.5 py-2 text-right font-black text-rose-600 dark:text-rose-400 text-xs">
+                            {addConsumedDisplay}
+                          </td>
+                          <td className="px-3.5 py-2 text-gray-500 dark:text-slate-400 text-xs">
+                            {addingBatch.unit || 'NOS'}
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number" min="0"
+                              placeholder="1"
+                              className="w-16 px-2 py-1 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-center text-gray-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              value={addingBatch.numBatches}
+                              onChange={(e) => setAddingBatch((p) => ({ ...p, numBatches: e.target.value }))}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number" min="0"
+                              placeholder="0"
+                              className="w-16 px-2 py-1 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-center text-gray-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              value={addingBatch.remainingBatches}
+                              onChange={(e) => setAddingBatch((p) => ({ ...p, remainingBatches: e.target.value }))}
+                            />
+                          </td>
+                          <td className="px-2 py-1.5">
+                            <input
+                              type="number" min="0" step="any"
+                              placeholder="0"
+                              className="w-20 px-2 py-1 border border-emerald-300 dark:border-emerald-700 rounded-lg text-xs text-center text-gray-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-1 focus:ring-emerald-500"
+                              value={addingBatch.remainingMaterial}
+                              onChange={(e) => setAddingBatch((p) => ({ ...p, remainingMaterial: e.target.value }))}
+                            />
+                          </td>
+                        </tr>
+                      );
+                    })()}
                   </tbody>
                 </table>
               </div>

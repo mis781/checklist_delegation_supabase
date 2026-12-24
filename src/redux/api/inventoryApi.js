@@ -1241,6 +1241,54 @@ export const updateJobCardBatchApi = async (batchId, fields, currentUser = 'Admi
   }
 };
 
+export const addJobCardBatchApi = async (transactionId, fields, currentUser = 'Admin') => {
+  try {
+    const batchQty = Number(fields.batchQty) || 0;
+    const numBatches = fields.numBatches !== '' && fields.numBatches != null ? Number(fields.numBatches) : null;
+    const numB = numBatches && numBatches > 0 ? numBatches : 1;
+    const consumedQty = batchQty * numB;
+
+    const rowToInsert = {
+      transaction_id: transactionId,
+      batch_number: fields.batchNumber ? Number(fields.batchNumber) : 1,
+      sku: fields.sku,
+      material_name: fields.materialName || fields.sku,
+      qty: batchQty,
+      num_batches: numBatches,
+      remaining_batches: fields.remainingBatches !== '' && fields.remainingBatches != null ? Number(fields.remainingBatches) : null,
+      remaining_material: fields.remainingMaterial !== '' && fields.remainingMaterial != null ? Number(fields.remainingMaterial) : null,
+    };
+
+    const { error } = await supabase.from('inventory_job_card_batches').insert(rowToInsert);
+    if (error) throw new Error(error.message);
+
+    if (consumedQty > 0) {
+      const txnRes = await postTransactionApi({
+        sku: fields.sku,
+        name: fields.materialName || fields.sku,
+        materialType: 'RM',
+        qty: consumedQty,
+        type: 'OUT',
+        date: fields.date && fields.date !== '—' ? fields.date : new Date().toISOString().split('T')[0],
+        ref: fields.ref && fields.ref !== '—' ? fields.ref : transactionId,
+        remarks: `Added to Job Card ${transactionId}`,
+        user: fields.user && fields.user !== '—' ? fields.user : currentUser,
+        firm: fields.firm && fields.firm !== '—' ? fields.firm : '',
+        isJobCard: true,
+      }, currentUser);
+      if (txnRes?.error) throw new Error(txnRes.error);
+      await writeAudit('Job card batch added', currentUser, `Material ${fields.sku} (${consumedQty}) added to Job Card ${transactionId}.`);
+      return txnRes;
+    }
+
+    await writeAudit('Job card batch added', currentUser, `Material ${fields.sku} added to Job Card ${transactionId}.`);
+    return await fetchInventoryDataApi();
+  } catch (err) {
+    console.error('addJobCardBatchApi failed', err);
+    return { data: null, error: err.message };
+  }
+};
+
 export const bulkDeleteTransactionsApi = async (ids, currentUser = 'Admin') => {
   try {
     if (!ids || ids.length === 0) return await fetchInventoryDataApi();
