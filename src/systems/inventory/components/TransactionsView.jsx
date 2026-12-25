@@ -672,25 +672,28 @@ export default function TransactionsView({ activeUser }) {
 
   // Filter rows based on activeTab, search, firm, materialType, category, material, and date filters
   const filteredRows = useMemo(() => {
+    const normSearchText = (val) =>
+      (val || '').replace(/['’"”]+/g, '"').replace(/\s+/g, ' ').trim().toLowerCase();
+
     if (activeTab === 'JOB CARD') {
       let rows = jobCardRows.slice();
 
       if (search) {
-        const q = search.toLowerCase();
+        const q = normSearchText(search);
         rows = rows.filter((r) =>
-          (r.id || '').toLowerCase().includes(q) ||
-          (r.transactionId || '').toLowerCase().includes(q) ||
-          (r.fgSku || '').toLowerCase().includes(q) ||
-          (r.fgName || '').toLowerCase().includes(q) ||
-          (r.firm || '').toLowerCase().includes(q) ||
-          (r.category || '').toLowerCase().includes(q) ||
-          (r.user || '').toLowerCase().includes(q) ||
-          (r.ref || '').toLowerCase().includes(q) ||
-          (r.remarks || '').toLowerCase().includes(q) ||
+          normSearchText(r.id).includes(q) ||
+          normSearchText(r.transactionId).includes(q) ||
+          normSearchText(r.fgSku).includes(q) ||
+          normSearchText(r.fgName).includes(q) ||
+          normSearchText(r.firm).includes(q) ||
+          normSearchText(r.category).includes(q) ||
+          normSearchText(r.user).includes(q) ||
+          normSearchText(r.ref).includes(q) ||
+          normSearchText(r.remarks).includes(q) ||
           (r.batches || []).some(
             (b) =>
-              (b.sku || '').toLowerCase().includes(q) ||
-              (b.materialName || '').toLowerCase().includes(q)
+              normSearchText(b.sku).includes(q) ||
+              normSearchText(b.materialName).includes(q)
           )
         );
       }
@@ -778,18 +781,18 @@ export default function TransactionsView({ activeUser }) {
     }
 
     if (search) {
-      const q = search.toLowerCase();
+      const q = normSearchText(search);
       rows = rows.filter((r) =>
-        (r.id || '').toLowerCase().includes(q) ||
-        (r.sku || '').toLowerCase().includes(q) ||
-        (r.materialName || r.name || '').toLowerCase().includes(q) ||
-        (r.materialType || '').toLowerCase().includes(q) ||
-        (r.category || '').toLowerCase().includes(q) ||
-        (r.firm || '').toLowerCase().includes(q) ||
-        (r.fgSku || '').toLowerCase().includes(q) ||
-        (r.ref || '').toLowerCase().includes(q) ||
-        (r.user || '').toLowerCase().includes(q) ||
-        (r.remarks || '').toLowerCase().includes(q)
+        normSearchText(r.id).includes(q) ||
+        normSearchText(r.sku).includes(q) ||
+        normSearchText(r.materialName || r.name).includes(q) ||
+        normSearchText(r.materialType).includes(q) ||
+        normSearchText(r.category).includes(q) ||
+        normSearchText(r.firm).includes(q) ||
+        normSearchText(r.fgSku).includes(q) ||
+        normSearchText(r.ref).includes(q) ||
+        normSearchText(r.user).includes(q) ||
+        normSearchText(r.remarks).includes(q)
       );
     }
     if (allowedDivisions && allowedDivisions.length > 0) {

@@ -3323,14 +3323,16 @@ export default function StockDashboardView({ activeUser }) {
   // Transaction history modal content
   const historyData = useMemo(() => {
     if (!historyModal.isOpen) return [];
-    const targetSku = (historyModal.sku || "").trim().toLowerCase();
-    const targetDiv = (historyModal.division || "").trim().toLowerCase();
+    const normSkuPart = (val) =>
+      (val || "").replace(/['’"”]+/g, '"').replace(/\s+/g, " ").trim().toLowerCase();
+    const targetSku = normSkuPart(historyModal.sku);
+    const targetDiv = normSkuPart(historyModal.division);
     const reqType = (historyModal.type || "").trim().toUpperCase();
 
     return transactions
       .filter((t) => {
-        const tSku = (t.sku || "").trim().toLowerCase();
-        const tFgSku = (t.fgSku || "").trim().toLowerCase();
+        const tSku = normSkuPart(t.sku);
+        const tFgSku = normSkuPart(t.fgSku);
         const matchesSku = tSku === targetSku || (t.isJobCard && tFgSku === targetSku);
         if (!matchesSku) return false;
 
@@ -3338,7 +3340,7 @@ export default function StockDashboardView({ activeUser }) {
           !targetDiv ||
           targetDiv === "all" ||
           !t.firm ||
-          (t.firm || "").trim().toLowerCase() === targetDiv;
+          normSkuPart(t.firm) === targetDiv;
         if (!matchesDiv) return false;
 
         const tType = (t.type || "").trim().toUpperCase();
