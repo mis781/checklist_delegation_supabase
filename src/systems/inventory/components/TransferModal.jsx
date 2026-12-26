@@ -485,24 +485,18 @@ export default function TransferModal({ isOpen, onClose, activeUser }) {
       errors.toDivision = "To Division must be different from From Division";
     }
     if (!formData.skuCode) errors.skuCode = "SKU Code is required";
-    if (!formData.quantity || Number(formData.quantity) < 1) {
-      errors.quantity = "Minimum quantity is 1";
-    } else if (Number(formData.quantity) > calculatedAvailableQty) {
-      errors.quantity = `Maximum available quantity is ${calculatedAvailableQty}`;
+    if (!formData.quantity || Number(formData.quantity) <= 0) {
+      errors.quantity = "Quantity must be greater than 0";
     }
     if (!formData.transferDate) errors.transferDate = "Transfer Date is required";
 
     const extraErrors = {};
     extraSkus.forEach((row) => {
-      const mat = getMaterialBySku(row.skuCode);
-      const avail = getAvailableQtyForMaterial(mat);
       if (!row.skuCode) {
         extraErrors[`extra_sku_${row.id}`] = "SKU Code is required";
       }
-      if (!row.quantity || Number(row.quantity) < 1) {
-        extraErrors[`extra_qty_${row.id}`] = "Minimum quantity is 1";
-      } else if (Number(row.quantity) > avail) {
-        extraErrors[`extra_qty_${row.id}`] = `Maximum available quantity is ${avail}`;
+      if (!row.quantity || Number(row.quantity) <= 0) {
+        extraErrors[`extra_qty_${row.id}`] = "Quantity must be greater than 0";
       }
     });
 
@@ -690,8 +684,8 @@ export default function TransferModal({ isOpen, onClose, activeUser }) {
               </div>
               <input
                 type="number"
-                min={1}
-                max={selectedMaterial && calculatedAvailableQty > 0 ? calculatedAvailableQty : undefined}
+                min={0}
+                step="any"
                 value={formData.quantity}
                 onChange={(e) => handleInputChange("quantity", e.target.value)}
                 placeholder="Enter quantity"
@@ -704,9 +698,9 @@ export default function TransferModal({ isOpen, onClose, activeUser }) {
                 <p className="text-[11px] font-bold text-rose-500">
                   {formErrors.quantity}
                 </p>
-              ) : selectedMaterial && calculatedAvailableQty <= 0 ? (
+              ) : selectedMaterial && (calculatedAvailableQty <= 0 || Number(formData.quantity) > calculatedAvailableQty) ? (
                 <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                  No stock available for transfer in this division.
+                  Stock will go negative after transfer (Available: {calculatedAvailableQty} {selectedMaterial.unit || "PCS"}).
                 </p>
               ) : null}
             </div>
@@ -775,8 +769,8 @@ export default function TransferModal({ isOpen, onClose, activeUser }) {
                       </div>
                       <input
                         type="number"
-                        min={1}
-                        max={rowMat && rowAvail > 0 ? rowAvail : undefined}
+                        min={0}
+                        step="any"
                         value={row.quantity}
                         onChange={(e) => {
                           const val = e.target.value;
@@ -791,9 +785,9 @@ export default function TransferModal({ isOpen, onClose, activeUser }) {
                       />
                       {qtyErr ? (
                         <p className="text-[11px] font-bold text-rose-500">{qtyErr}</p>
-                      ) : rowMat && rowAvail <= 0 ? (
+                      ) : rowMat && (rowAvail <= 0 || Number(row.quantity) > rowAvail) ? (
                         <p className="text-[11px] font-bold text-amber-600 dark:text-amber-400">
-                          No stock available for transfer in this division.
+                          Stock will go negative after transfer (Available: {rowAvail} {rowMat.unit || "PCS"}).
                         </p>
                       ) : null}
                     </div>
